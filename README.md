@@ -1,27 +1,25 @@
 # Katagami
 
-2D の型紙を描いて縫い合わせ、3D の人体に着せて確かめる Mac アプリです。実寸の型紙を PDF で印刷できます。
+A macOS app for drafting sewing patterns in 2D, stitching them together, draping them on a parametric 3D body, and printing them at full scale. *Katagami* (型紙) is Japanese for "sewing pattern".
 
-*A macOS app for drafting sewing patterns in 2D, stitching them together, draping them on a parametric 3D body, and printing them at full scale. The UI is currently Japanese only.*
+![Before sewing, after draping, and the strain view](docs/screenshot.png)
 
-![縫う前・着せた後・伸びの表示](docs/screenshot.png)
+> **Early stage.** The built-in patterns are calculated starting points and have not been test-sewn yet, and the fabric properties are not measured from real fabric. Make a test garment in inexpensive fabric before cutting the real thing.
 
-> 開発の初期段階です。ひな形の寸法は計算で出した目安で、まだ実際に縫って検証していません。布の性質も実測値ではありません。本番の布を裁つ前に、安い布で試し縫いをしてください。
+## Features
 
-## できること
+- **Draft** — edit points and curves, set exact lengths, darts, per-edge seam allowances, symmetric and linked mirror editing
+- **Sew** — click two edges to join them; differences in length are shown
+- **Drape** — cloth simulation. Edit the pattern or the body while the garment is worn, and see where the fabric is stretched
+- **Body** — generated from height, bust, waist, hips and other measurements
+- **Templates** — a T-shirt and a skirt drafted for the body you enter
+- **Print** — full-scale PDF, tiled on A4 or as one large page, with seam allowances, notches, grainlines and fold lines
 
-- **型紙を描く** — 点と曲線の編集、長さの数値指定、ダーツ、辺ごとの縫い代、左右対称・左右連動の編集
-- **縫う** — 2 本の辺を順にクリック。長さの差も表示
-- **着せる** — 布のシミュレーション。着せたまま型紙や体型を変えられ、伸びている所を色で表示
-- **体** — 身長・バスト・ウエスト・ヒップなどの数値から人体を生成
-- **ひな形** — 体の寸法に合わせた T シャツとスカート
-- **印刷** — A4 分割または 1 枚の実寸 PDF（縫い代、合印、布目、「わ」つき）
+Not there yet: bag and trouser templates, buttons and zippers, posing, internal cutouts, US Letter tiling.
 
-まだないもの: カバンとズボンのひな形、ボタンやファスナー、ポーズの変更、型紙の中の切り抜き。
+## Build
 
-## ビルド
-
-macOS 14 以降と Xcode 16 以降が必要です（Apple Silicon の Mac で確認）。外部ライブラリは使っていません。
+Requires macOS 14 or later and Xcode 16 or later (tested on Apple Silicon). There are no third-party dependencies.
 
 ```sh
 git clone https://github.com/watchan/katagami.git
@@ -30,48 +28,48 @@ cd katagami
 open dist/Katagami.app
 ```
 
-## 使い方
+## Getting started
 
-1. 起動すると T シャツの型紙が開きます。`Space` で着せ付けます。
-2. 左の型紙を選択ツールで動かすと、着姿も変わります。
-3. ファイルメニューから実寸 PDF を書き出します。
+1. The app opens with a T-shirt pattern. Press `Space` to sew and drape it.
+2. Move points in the pattern on the left with the Select tool; the garment updates as you go.
+3. Export a full-scale PDF from the File menu.
 
-| キー | 動作 | キー | 動作 |
+| Key | Action | Key | Action |
 |---|---|---|---|
-| `Q` | 選択 | `Space` | 着せる・止める |
-| `W` | 点を追加 | `A` | 着せ直す |
-| `E` | 曲線⇄直線 | `S` | 伸びの表示 |
-| `R` | 縫う | `D` | 体の表示 |
-| `T` | ペン | `F` | 全体を表示 |
-| `G` | 長方形 | `X` | 削除 |
+| `Q` | Select | `Space` | Drape / pause |
+| `W` | Add point | `A` | Reset to before sewing |
+| `E` | Curve / straight | `S` | Show strain |
+| `R` | Sew | `D` | Show body |
+| `T` | Pen | `F` | Fit pattern in view |
+| `G` | Rectangle | `X` | Delete |
 
-3D 画面では、ドラッグで回転（着せ付け中に布の上でドラッグすると布を引っ張る）、Shift + ドラッグで移動、スクロールで拡大縮小します。
+In the 3D view, drag to orbit (while the simulation is running, dragging the fabric pulls it), Shift-drag to pan, and scroll to zoom.
 
-## 開発
+## Development
 
-| 場所 | 内容 |
+| Path | Contents |
 |---|---|
-| `KatagamiCore/Model` | 型紙・縫い目・布・体の寸法。単位は cm。保存形式は JSON（拡張子 `.katagami`） |
-| `KatagamiCore/Editing` | 編集操作。左右対称と左右連動を同時に反映 |
-| `KatagamiCore/Geometry` | 曲線、縫い代、三角形分割、メッシュ生成 |
-| `KatagamiCore/Body` | 採寸値から作る人体（距離場。表示と衝突で共用） |
-| `KatagamiCore/Solver` | 布の計算（XPBD、CPU）。内側の服から順に縫う |
-| `KatagamiCore/Templates` | T シャツとスカートのひな形 |
-| `KatagamiCore/Exporter` | 実寸 PDF |
-| `KatagamiCore/Renderer` | Metal 描画 |
-| `Katagami` | アプリ画面 |
-| `katacheck` | 画面なしの動作確認 |
+| `KatagamiCore/Model` | Pieces, seams, fabrics and body measurements. Units are cm. Files are JSON with the extension `.katagami` |
+| `KatagamiCore/Editing` | Editing operations, applied to symmetric and linked counterparts together |
+| `KatagamiCore/Geometry` | Curves, seam allowances, triangulation, meshing |
+| `KatagamiCore/Body` | Body built from measurements (a distance field shared by rendering and collision) |
+| `KatagamiCore/Solver` | Cloth simulation (XPBD, CPU). Garments are sewn from the inside out |
+| `KatagamiCore/Templates` | T-shirt and skirt templates |
+| `KatagamiCore/Exporter` | Full-scale PDF |
+| `KatagamiCore/Renderer` | Metal renderer |
+| `Katagami` | The app |
+| `katacheck` | Headless checks |
 
-変更したら動作確認を通してください。着せ付けの画像と PDF が `out/` に出ます。
+Please run the checks after making changes. They write drape images and PDFs to `out/`.
 
 ```sh
 mkdir -p out && swift run -c release katacheck out
 ```
 
-不具合の報告や提案は Issues へどうぞ。
+Bug reports and suggestions are welcome in Issues.
 
-## ライセンス
+## License
 
-[GNU General Public License v3.0 以降](LICENSE)。Copyright (C) 2026 watchan
+[GNU General Public License v3.0 or later](LICENSE). Copyright (C) 2026 watchan
 
-このソフトウェアは無保証です。印刷した型紙や作った服には、このライセンスの条件は及びません。
+This software comes with no warranty. The license does not apply to the patterns you print or the garments you make.

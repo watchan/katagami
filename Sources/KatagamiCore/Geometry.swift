@@ -39,7 +39,7 @@ public struct Cubic {
         let seg = acc[i] - acc[i - 1]
         return (Double(i - 1) + (seg > 0 ? (target - acc[i - 1]) / seg : 0)) / Double(n)
     }
-    /// 長さで n 等分した点 (両端を含む n+1 個)
+    /// Points dividing the curve into n equal lengths (n+1 including both ends)
     public func divide(_ n: Int) -> [Vec2] { (0...n).map { at(parameter(atLengthRatio: Double($0) / Double(n))) } }
     public func nearest(_ q: Vec2) -> (t: Double, dist: Double) {
         var best = (0.0, Double.infinity)
@@ -71,7 +71,7 @@ public func pointInPolygon(_ q: Vec2, _ p: [Vec2]) -> Bool {
 }
 
 extension Document {
-    /// 同じ型紙の隣り合う 2 辺が縫い合わされていればダーツ。頂点の点番号を返す。
+    /// Two adjacent edges of a piece sewn together form a dart. Returns the point indices of the apexes.
     public func dartApexes(of piece: Piece) -> [Int] {
         let n = piece.points.count
         return (0..<n).filter { i in
@@ -80,14 +80,14 @@ extension Document {
         }
     }
 
-    /// 裁ち切り線。辺ごとの縫い代で外側に平行移動し、角は延長線の交点でつなぐ。ダーツは開いたまま裁つ。
+    /// Cutting line. Each edge is offset by its seam allowance, corners meet where the offsets intersect, and darts are left uncut.
     public func cutLine(of piece: Piece) -> [Vec2] {
         let n = piece.points.count
         let darts = Set(dartApexes(of: piece))
         struct Run { var pts: [Vec2]; var w: Double }
         var runs: [Run] = []
         for i in 0..<n {
-            if darts.contains(i) { continue }                       // 頂点から出る辺は手前で処理済み
+            if darts.contains(i) { continue }                       // the edge leaving the apex was handled with the previous one
             if darts.contains((i + 1) % n) {
                 runs.append(Run(pts: [piece.points[i].p, piece.points[(i + 2) % n].p], w: piece.points[(i + n - 1) % n].allowance))
             } else {
@@ -118,12 +118,12 @@ extension Document {
     }
 }
 
-/// 多角形を耳切りで分割したあと内部点を追加し、辺の入れ替えで形を整える。
-/// 輪郭は常に三角形の辺として残る。
+/// Ear-clips a polygon, then inserts interior points and improves the triangles with edge flips.
+/// The outline always survives as triangle edges.
 public struct Triangulator {
     public private(set) var pts: [Vec2]
     public private(set) var tri: [(Int, Int, Int)] = []
-    private var adj: [(Int, Int, Int)] = []     // 辺 (0,1) (1,2) (2,0) の向こうの三角形
+    private var adj: [(Int, Int, Int)] = []     // triangles across edges (0,1) (1,2) (2,0)
 
     public init(polygon: [Vec2], spacing h: Double) {
         pts = polygon
@@ -132,7 +132,7 @@ public struct Triangulator {
         var stack: [(Int, Int)] = []
         for t in tri.indices { for e in 0..<3 { stack.append((t, e)) } }
         legalize(&stack)
-        // 内部の点: 正三角格子を少しだけ崩す
+        // Interior points: a slightly jittered triangular lattice
         var lo = polygon[0], hi = polygon[0]
         for p in polygon { lo = simd_min(lo, p); hi = simd_max(hi, p) }
         let dy = h * 0.8660254
@@ -184,7 +184,7 @@ public struct Triangulator {
                 }
                 if ok { best = k; bestQ = q }
             }
-            if best < 0 { break }       // 自己交差した輪郭。残りはあきらめる
+            if best < 0 { break }       // self-intersecting outline; give up on the rest
             tri.append((idx[(best + idx.count - 1) % idx.count], idx[best], idx[(best + 1) % idx.count]))
             idx.remove(at: best)
         }
@@ -236,7 +236,7 @@ public struct Triangulator {
             steps += 1
             var moved = false
             for i in 0..<3 where side(t, i) <= 1e-9 && N(t, i) >= 0 { t = N(t, i); moved = true; break }
-            if !moved || steps > 300 {       // くぼみに阻まれたら総当たり
+            if !moved || steps > 300 {       // blocked by a concavity: search every triangle
                 guard let f = tri.indices.first(where: { contains($0) }) else { return }
                 t = f
             }
@@ -255,17 +255,17 @@ public struct Triangulator {
 }
 
 public struct ClothMesh {
-    public var uv: [Vec2] = []              // 型紙ローカル座標
-    public var pieceOf: [Int] = []          // document.pieces の添字
-    public var tri: [SIMD3<Int32>] = []     // 型紙の表側から見て反時計回り
+    public var uv: [Vec2] = []              // piece-local coordinates
+    public var pieceOf: [Int] = []          // index into document.pieces
+    public var tri: [SIMD3<Int32>] = []     // counter-clockwise seen from the right side of the fabric
     public var range: [Range<Int>] = []
-    public var weld: [[Int]] = []           // 縫い合わされて 1 点になる頂点の組
-    public var contour: [[Int]] = []        // 型紙ごとの輪郭
+    public var weld: [[Int]] = []           // vertices that are sewn into a single point
+    public var contour: [[Int]] = []        // outline of each piece
     public var triRange: [Range<Int>] = []
 
     public init() {}
     public init(_ doc: Document, spacing h: Double) {
-        // 縫い合わせる辺どうしは同じ数に分割する
+        // Edges sewn together get the same number of segments
         var parent: [Int: Int] = [:], len: [Int: Double] = [:]
         func find(_ x: Int) -> Int { var x = x; while let p = parent[x], p != x { x = p }; return x }
         for p in doc.pieces { for i in p.points.indices { parent[p.points[i].id] = p.points[i].id; len[p.points[i].id] = p.edge(i).length } }

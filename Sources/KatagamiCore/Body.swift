@@ -10,7 +10,7 @@ public typealias V3 = SIMD3<Float>
     let h = max(k - abs(a - b), 0) / k
     return min(a, b) - h * h * k * 0.25
 }
-/// 両端の半径が違うカプセル
+/// Capsule with a different radius at each end
 private struct Cone {
     var a: V3, b: V3, r1: Float, r2: Float
     private var ba: V3, l2: Float, rr: Float, a2: Float, il2: Float
@@ -35,14 +35,14 @@ private struct Cone {
 
 public struct SlotFrame {
     public var origin: V3, x: V3, y: V3, n: V3, radius: Float, wrap: Bool
-    /// 型紙ローカル座標 (u 横, v 縦) を 3D へ置く
+    /// Maps piece-local coordinates (u across, v up) into 3D
     public func place(_ u: Float, _ v: Float) -> V3 {
         let t = u / radius
         return origin + y * v + x * (radius * sin(t)) + n * (radius * (cos(t) - 1))
     }
 }
 
-/// 採寸値から作る人体。形は符号付き距離場で持ち、表示と衝突に同じものを使う。
+/// Parametric body built from measurements. Stored as a signed distance field shared by rendering and collision.
 public final class Body {
     public let spec: BodySpec
     public let n: SIMD3<Int32>
@@ -54,7 +54,7 @@ public final class Body {
     public private(set) var tris: [UInt32] = []
     public let shoulderL: V3, wristL: V3
 
-    // 胴の断面: 高さ, 半幅, 半奥行き, 前後位置
+    // Torso cross-sections: height, half width, half depth, z offset
     private var rows: [(y: Float, a: Float, b: Float, z: Float)] = []
     private var limbs: [(Cone, Float)] = []
     private var bustE: [(V3, V3)] = []
@@ -67,7 +67,7 @@ public final class Body {
         self.cell = cell
         let nb = Float(s.neckBaseY), sy = Float(s.shoulderY), k = Float(s.bust / 83)
         let jx = Float(s.shoulder / 2) - 3.2 * k
-        let ang: Float = 40 * .pi / 180                 // 腕は真下から 40 度開く
+        let ang: Float = 40 * .pi / 180                 // arms open 40 degrees from straight down
         let dir = V3(sin(ang), -cos(ang), 0)
         shoulderL = V3(jx, sy - 3.0 * k, -0.5)
         wristL = shoulderL + dir * (Float(s.arm) - 2)
@@ -78,7 +78,7 @@ public final class Body {
         n = SIMD3(Int32(e.x) + 2, Int32(e.y) + 2, Int32(e.z) + 2)
         grid = .allocate(capacity: Int(n.x) * Int(n.y) * Int(n.z))
 
-        // 周囲長から楕円の半径へ
+        // Convert a girth to ellipse radii
         func row(_ y: Double, _ c: Double, _ ratio: Double, _ z: Float) {
             let h = pow((1 - ratio) / (1 + ratio), 2)
             let per = Double.pi * (1 + ratio) * (1 + 3 * h / (10 + (4 - 3 * h).squareRoot()))
@@ -120,7 +120,7 @@ public final class Body {
         headR = V3(hd * 0.35, hd * 0.51, hd * 0.43)
         headC = V3(0, H - headR.y, 1.2)
 
-        // 指定した周囲長になるまで断面を補正する
+        // Scale the cross-sections until they match the requested girths
         for _ in 0..<5 {
             for (i, c) in [(2, s.hip), (4, s.waist), (6, s.bust)] {
                 let g = Float(c / Double(torsoGirth(rows[i].y)))
@@ -128,7 +128,7 @@ public final class Body {
             }
         }
         let g = grid, nx = Int(n.x), ny = Int(n.y), nz = Int(n.z)
-        // 4 マスごとに粗く求め、表面から遠いところは補間で済ませる
+        // Sample coarsely every 4 cells and interpolate wherever the surface is far away
         let B = 4, bx = (nx - 1) / B + 2, by = (ny - 1) / B + 2, bz = (nz - 1) / B + 2
         let coarse = UnsafeMutablePointer<Float>.allocate(capacity: bx * by * bz)
         defer { coarse.deallocate() }
@@ -161,7 +161,7 @@ public final class Body {
         while i < rows.count - 2 && rows[i + 1].y < y { i += 1 }
         func at(_ j: Int) -> V3 { let r = rows[min(max(j, 0), rows.count - 1)]; return V3(r.a, r.b, r.z) }
         func yy(_ j: Int) -> Float { rows[min(max(j, 0), rows.count - 1)].y }
-        // 行きすぎの出ない 3 次補間
+        // Monotone cubic interpolation (no overshoot)
         let h = yy(i + 1) - yy(i), t = (y - yy(i)) / h
         func slope(_ j: Int) -> V3 {
             if j <= 0 || j >= rows.count - 1 { return .zero }
@@ -185,7 +185,7 @@ public final class Body {
         for (c, k) in limbs { d = smin(d, c.d(p), k) }
         return smin(d, ellipsoid(p, headC, headR), 2)
     }
-    /// 胴だけの断面の周囲長 (メジャーと同じく、くぼみはまたぐ)
+    /// Torso-only girth at a height (spans hollows, like a tape measure)
     private func torsoGirth(_ y: Float) -> Float {
         var pts: [Vec2] = []
         for i in 0..<120 {
@@ -212,7 +212,7 @@ public final class Body {
         (Double(torsoGirth(Float(spec.bustY))), Double(torsoGirth(Float(spec.waistY))), Double(torsoGirth(Float(spec.hipY))))
     }
 
-    /// 距離と勾配
+    /// Distance and gradient
     @inline(__always) public func sample(_ p: V3) -> (Float, V3) {
         let q = (p - origin) / cell
         let x = Int32(q.x.rounded(.down)), y = Int32(q.y.rounded(.down)), z = Int32(q.z.rounded(.down))
@@ -263,7 +263,7 @@ public final class Body {
         normals = verts.map { simd_normalize(sample($0).1) }
     }
 
-    /// 型紙を置く曲面。`width` は筒状に巻く型紙の幅。
+    /// Surface a piece is placed on. `width` is the piece width, used when wrapping it into a tube.
     public func frame(_ a: Arrangement, width: Double) -> SlotFrame {
         let s = spec, k = Float(s.bust / 83), off = Float(a.dist)
         let X = V3(1, 0, 0), Y = V3(0, 1, 0), Z = V3(0, 0, 1)
@@ -292,7 +292,7 @@ public final class Body {
             f = tube(V3(m * Float(s.hip) * 0.10, Float(s.waistY), 0), Y, Z, legR)
         }
         f.origin += f.y * Float(a.dy)
-        if a.dx != 0 {          // 曲面に沿って横へ
+        if a.dx != 0 {          // slide sideways along the surface
             let t = Float(a.dx) / f.radius, c = f.origin - f.n * f.radius
             let m = simd_quatf(angle: t, axis: f.y)
             f.n = m.act(f.n); f.x = m.act(f.x); f.origin = c + f.n * f.radius

@@ -9,17 +9,17 @@ import simd
 enum Tool: String, CaseIterable, Identifiable {
     case select, addPoint, curve, sew, pen, rect
     var id: String { rawValue }
-    var label: String { ["select": "選択", "addPoint": "点を追加", "curve": "曲線⇄直線", "sew": "縫う", "pen": "ペン", "rect": "長方形"][rawValue]! }
+    var label: String { ["select": "Select", "addPoint": "Point", "curve": "Curve", "sew": "Sew", "pen": "Pen", "rect": "Rectangle"][rawValue]! }
     var key: String { ["select": "Q", "addPoint": "W", "curve": "E", "sew": "R", "pen": "T", "rect": "G"][rawValue]! }
     var icon: String { ["select": "cursorarrow", "addPoint": "plus.circle", "curve": "point.topleft.down.to.point.bottomright.curvepath", "sew": "link", "pen": "pencil.line", "rect": "rectangle"][rawValue]! }
     var hint: String {
         switch self {
-        case .select: "点・辺・型紙をクリックして選択、ドラッグで移動。Shift で水平・垂直に固定。空いた所のドラッグで画面移動"
-        case .addPoint: "辺をクリックすると点が入ります。縫い合わせた相手の辺も同じ比率で分かれます"
-        case .curve: "辺をクリックすると曲線と直線が切り替わります。曲がり具合は選択ツールで丸いハンドルを動かします"
-        case .sew: "縫い合わせる 2 本の辺を順にクリック。クリックした側の端どうしが合わさります"
-        case .pen: "クリックで角を打ち、最初の点をクリックすると閉じます。Esc で中止"
-        case .rect: "ドラッグで長方形の型紙を作ります"
+        case .select: "Click to select a point, edge or piece; drag to move. Hold Shift to lock to horizontal or vertical. Drag empty space to pan."
+        case .addPoint: "Click an edge to add a point. Edges sewn to it are split at the same ratio."
+        case .curve: "Click an edge to switch between curve and line. Adjust the curve by dragging its round handles with the Select tool."
+        case .sew: "Click two edges to sew them together. The ends nearest to your clicks are matched."
+        case .pen: "Click to place corners, then click the first one to close the shape. Esc cancels."
+        case .rect: "Drag to draw a rectangular piece."
         }
     }
 }
@@ -60,14 +60,14 @@ enum Selection: Equatable { case none, piece(Int), edge(Int), point(Int) }
         doc = d; self.url = url; dirty = false; undoStack = []; redoStack = []; selection = .none; sewFirst = nil; penPoints = []
         running = false; sim.setDocument(d); sim.reset(); fitRequest += 1
     }
-    /// 1 回の操作。取り消しの単位になる。
+    /// A single edit, undone as one step.
     func edit(_ f: (inout Document) -> Void) {
         endGroup()
         var d = doc; f(&d)
         guard d != doc else { return }
         push(doc); commit(d)
     }
-    /// ドラッグやスライダーのように続けて変わる操作。まとめて 1 回ぶんの取り消しにする。
+    /// A continuous edit such as a drag or slider, grouped into one undo step.
     func editLive(_ f: (inout Document) -> Void) {
         if groupStart == nil { groupStart = doc }
         var d = doc; f(&d)
@@ -118,12 +118,12 @@ enum Selection: Equatable { case none, piece(Int), edge(Int), point(Int) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if self?.message == s { self?.message = nil } }
     }
 
-    // MARK: ファイル
-    /// 未保存の変更を捨ててよいか確かめる
+    // MARK: Files
+    /// Asks before unsaved changes are discarded
     func confirmDiscard() -> Bool {
         guard dirty else { return true }
-        let a = NSAlert(); a.messageText = "変更を保存しますか？"; a.informativeText = "保存しないと、最後に保存したあとの変更は失われます。"
-        a.addButton(withTitle: "保存"); a.addButton(withTitle: "キャンセル"); a.addButton(withTitle: "保存しない")
+        let a = NSAlert(); a.messageText = "Do you want to save your changes?"; a.informativeText = "Changes made since the last save will be lost if you don't save them."
+        a.addButton(withTitle: "Save"); a.addButton(withTitle: "Cancel"); a.addButton(withTitle: "Don't Save")
         switch a.runModal() {
         case .alertFirstButtonReturn: return save()
         case .alertThirdButtonReturn: return true
@@ -137,26 +137,26 @@ enum Selection: Equatable { case none, piece(Int), edge(Int), point(Int) }
         if p.runModal() == .OK, let u = p.url { open(u) }
     }
     func open(_ u: URL) {
-        do { load(try JSONDecoder().decode(Document.self, from: Data(contentsOf: u)), url: u) } catch { alert("開けませんでした", error) }
+        do { load(try JSONDecoder().decode(Document.self, from: Data(contentsOf: u)), url: u) } catch { alert("The file could not be opened", error) }
     }
     @discardableResult func save(as new: Bool = false) -> Bool {
         endGroup()
         var u = url
         if u == nil || new {
-            let p = NSSavePanel(); p.allowedContentTypes = [Self.type]; p.nameFieldStringValue = url?.lastPathComponent ?? "新しい型紙.katagami"
+            let p = NSSavePanel(); p.allowedContentTypes = [Self.type]; p.nameFieldStringValue = url?.lastPathComponent ?? "Untitled.katagami"
             guard p.runModal() == .OK else { return false }
             u = p.url
         }
         do {
             let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
             try e.encode(doc).write(to: u!, options: .atomic); url = u; dirty = false; return true
-        } catch { alert("保存できませんでした", error); return false }
+        } catch { alert("The file could not be saved", error); return false }
     }
     func exportPDF(_ m: Exporter.Mode) {
         let p = NSSavePanel(); p.allowedContentTypes = [.pdf]
-        p.nameFieldStringValue = (url?.deletingPathExtension().lastPathComponent ?? "型紙") + (m == .a4Tiles ? "_A4分割.pdf" : "_1枚.pdf")
+        p.nameFieldStringValue = (url?.deletingPathExtension().lastPathComponent ?? "Pattern") + (m == .a4Tiles ? "_A4.pdf" : "_full.pdf")
         guard p.runModal() == .OK, let u = p.url else { return }
-        do { try Exporter.pdf(doc, mode: m).write(to: u); say("書き出しました: \(u.lastPathComponent)") } catch { alert("書き出せませんでした", error) }
+        do { try Exporter.pdf(doc, mode: m).write(to: u); say("Exported \(u.lastPathComponent)") } catch { alert("The PDF could not be exported", error) }
     }
     private func alert(_ t: String, _ e: Error) { let a = NSAlert(); a.messageText = t; a.informativeText = e.localizedDescription; a.runModal() }
 }

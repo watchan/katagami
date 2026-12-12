@@ -6,7 +6,7 @@ import KatagamiCore
 import Metal
 import simd
 
-/// 布の計算を専用スレッドで回し、最新の形を画面へ渡す
+/// Runs the simulation on its own thread and hands the latest shape to the view
 final class SimController: @unchecked Sendable {
     struct Frame { var x: [V3] = []; var strain: [Float]?; var closed = false; var meshID = -1 }
     struct Status: Equatable { var running = false, dressed = false, seam: Float = 0, vertices = 0, ms = 0.0, building = false }
@@ -37,7 +37,7 @@ final class SimController: @unchecked Sendable {
     func moveGrab(_ p: V3) { signal { grabMove = p } }
     func endGrab() { signal { dropGrip = true } }
 
-    /// 描画側が呼ぶ。変わったものだけ GPU へ送る。
+    /// Called by the renderer. Uploads only what changed.
     private var drawnMesh = -1, drawnBody = -1, drawnFrame = -1, frameID = 0
     func sync(_ r: SceneRenderer) {
         lock.lock()
@@ -60,7 +60,7 @@ final class SimController: @unchecked Sendable {
             let k = simd_dot(e2, q) / det
             if k > 0 && k < best { best = k; hit = (Int(u > 0.5 ? t.y : (v > 0.5 ? t.z : t.x)), o + d * k) }
         }
-        // 体の向こう側の布はつかまない
+        // Do not grab fabric hidden behind the body
         if let body, best.isFinite {
             var k: Float = 0
             while k < best - 1.5 { let s = body.sample(o + d * k).0; if s < 0.1 { return nil }; k += min(max(s * 0.8, 0.4), 20) }

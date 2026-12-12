@@ -4,13 +4,13 @@
 import Foundation
 import simd
 
-/// XPBD (小さな時間刻み・反復 1 回) による布の計算。単位は cm, g, 秒。
+/// Cloth simulation using XPBD with small substeps and one iteration each. Units: cm, g, s.
 public final class ClothSolver {
     public let mesh: ClothMesh
     public let count: Int
     public var body: Body
     public private(set) var time: Float = 0
-    /// 縫い目が閉じた割合 (0...1)
+    /// How far the seams have closed (0...1)
     public private(set) var seamClosure: Float = 0
     public var substeps = 14
     public var selfCollision = true
@@ -23,10 +23,10 @@ public final class ClothSolver {
     private var weldStart: [Float] = []
     private var weldFlat: [Int32] = [], weldOff: [Int] = [0]
     private let weldID: [Int32]
-    /// 縫い目でつながった型紙のまとまり = 1 着。内側の服から順に縫う。
+    /// Pieces connected by seams form one garment. Garments are sewn from the innermost outwards.
     private struct Garment { var closing: Float = 0, maxGap: Float = 0, settle: Float = 0, closed = false, started = false }
     private var garments: [Garment] = []
-    private var garment: [Int32] = []       // 頂点 → 服
+    private var garment: [Int32] = []       // vertex → garment
     private var pairs: [SIMD2<Int32>] = []
     private let uv: [SIMD2<Float>]
     public var gripVertices: [Int] = []
@@ -68,16 +68,16 @@ public final class ClothSolver {
                 } else {
                     opp[key] = r
                     let e = uv[Int(q)] - uv[Int(p)], L = simd_length(e)
-                    let s = (2 * e.x * e.y / max(L * L, 1e-9)); let diag = s * s     // 0: たてよこ, 1: バイアス
+                    let s = (2 * e.x * e.y / max(L * L, 1e-9)); let diag = s * s     // 0: warp/weft, 1: bias
                     let K = Float(fab.stretch) * (1 - diag) + Float(fab.shear) * diag
                     stretch.append(Link(i: p, j: q, rest: L, comp: 1 / K))
                 }
             }
         }
-        // 並びを散らして、たわみの偏りを防ぐ
+        // Shuffle the order so errors do not build up in one direction
         var rng = Lcg(s: 3); stretch.shuffle(using: &rng); bend.shuffle(using: &rng)
         for i in 0..<count { w[i] = mass[i] > 0 ? 1 / mass[i] : 0 }
-        // 縫い目で 1 点になる頂点は重さも共有する
+        // Vertices welded by a seam share their mass
         for g in mesh.weld {
             let s = g.reduce(Float(0)) { $0 + mass[$1] } / Float(g.count)
             for i in g { w[i] = s > 0 ? 1 / s : 0 }
@@ -89,7 +89,7 @@ public final class ClothSolver {
         var up = Array(0..<doc.pieces.count)
         func root(_ a: Int) -> Int { up[a] == a ? a : root(up[a]) }
         for g in mesh.weld { for i in g { up[root(mesh.pieceOf[i])] = root(mesh.pieceOf[g[0]]) } }
-        // 体からの距離が近い服ほど内側
+        // The closer a garment starts to the body, the further inside it is
         func depth(_ r: Int) -> Double { doc.pieces.indices.filter { root($0) == r }.map { doc.pieces[$0].arrangement.dist }.max() ?? 0 }
         let order = Set(mesh.pieceOf.map(root)).sorted { (depth($0), -$0) < (depth($1), -$1) }
         let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, Int32($0)) })
@@ -113,7 +113,7 @@ public final class ClothSolver {
         return out
     }
 
-    /// 型紙を編集したあと、いまの着姿を新しいメッシュへ引き継ぐ
+    /// Carries the current drape over to a new mesh after the pattern was edited
     public func transfer(to m: ClothMesh, oldDoc: Document, newDoc: Document) -> [V3] {
         var result = Self.arranged(doc: newDoc, mesh: m, body: body)
         result.withUnsafeMutableBufferPointer { buf in
@@ -144,7 +144,7 @@ public final class ClothSolver {
         return result
     }
 
-    // MARK: 進める
+    // MARK: Stepping
 
     public func step(_ dt: Float = 1 / 60) {
         guard count > 0 else { return }
@@ -155,7 +155,7 @@ public final class ClothSolver {
     }
 
     private func substep(_ h: Float) {
-        // 縫っている間は無重力。縫い終わってから 0.6 秒かけて重さをかける
+        // No gravity while sewing; it ramps up over 0.6 s once the seams are closed
         var grav = [Float](repeating: 0, count: garments.count), damp = grav, vmax = grav
         for k in garments.indices {
             if !garments[k].started { garments[k].started = k == 0 || (garments[k - 1].closed && garments[k - 1].settle > 0.7) }
@@ -241,7 +241,7 @@ public final class ClothSolver {
             Int(UInt32(bitPattern: a &* 73856093 ^ b &* 19349663 ^ c &* 83492791) & 16383)
         }
         pairs.removeAll(keepingCapacity: true)
-        let closed = garments.map(\.closed)     // 縫っている間は別の服どうしだけ
+        let closed = garments.map(\.closed)     // while sewing, only collide with other garments
         head.withUnsafeMutableBufferPointer { H in next.withUnsafeMutableBufferPointer { N in
             for i in 0..<size { H[i] = -1 }
             for i in 0..<count {
@@ -273,17 +273,17 @@ public final class ClothSolver {
                 if l2 >= r * r || l2 < 1e-8 { continue }
                 let l = l2.squareRoot(), s = min((r - l) / l * 0.5, 0.05 / l)
                 x[i] += d * s; x[j] -= d * s
-                // 布どうしの摩擦
+                // Cloth-to-cloth friction
                 let rel = ((x[i] - prev[i]) - (x[j] - prev[j])) * 0.08
                 x[i] -= rel; x[j] += rel
             }
         }
     }
 
-    // MARK: 取り出し
+    // MARK: Readout
 
     public func positions() -> [V3] { Array(UnsafeBufferPointer(start: x, count: count)) }
-    /// 頂点ごとの平均の伸び率 (+0.05 = 5% 伸び)
+    /// Average strain per vertex (+0.05 = 5% stretched)
     public func strain() -> [Float] {
         var s = [Float](repeating: 0, count: count), c = s
         for l in stretch {

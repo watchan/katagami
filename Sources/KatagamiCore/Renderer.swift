@@ -20,7 +20,7 @@ public struct Camera {
         let proj = simd_float4x4(rows: [SIMD4(s / aspect, 0, 0, 0), SIMD4(0, s, 0, 0), SIMD4(0, 0, fr / (n - fr), n * fr / (n - fr)), SIMD4(0, 0, -1, 0)])
         return proj * view
     }
-    /// 画面位置 (-1...1) からの視線
+    /// View ray through a screen position (-1...1)
     public func ray(_ p: SIMD2<Float>, aspect: Float) -> V3 {
         let s = tan(Self.fov / 2)
         return simd_normalize(forward + right * (p.x * s * aspect) + up * (p.y * s))
@@ -138,7 +138,7 @@ public final class SceneRenderer {
         for i in 1..<stops.count where e < stops[i].0 { let t = (e - stops[i - 1].0) / (stops[i].0 - stops[i - 1].0); return stops[i - 1].1 + (stops[i].1 - stops[i - 1].1) * t }
         return stops.last!.1
     }
-    /// `lineColors`: 辺ごとの強調色は使わず、縫い目と端を細い線で示す
+    /// Uploads the current shape. Seams and hems are drawn as thin lines.
     public func updateCloth(_ x: [V3], strain: [Float]?, closed: Bool) {
         guard x.count == mesh.uv.count, !x.isEmpty else { return }
         var n = [V3](repeating: .zero, count: x.count)
@@ -147,7 +147,7 @@ public final class SceneRenderer {
             n[a] += f; n[b] += f; n[c] += f
         }
         if closed { for g in mesh.weld {
-            // 布の表裏がそろっている縫い目だけ、陰影をなめらかにつなぐ
+            // Smooth the shading across a seam only when both sides face the same way
             let s = g.reduce(V3.zero) { $0 + simd_normalize(n[$1] + V3(0, 1e-9, 0)) }
             if simd_length(s) > 0.6 * Float(g.count) { for i in g { n[i] = s } }
         } }
@@ -168,7 +168,7 @@ public final class SceneRenderer {
 
     public func draw(_ pass: MTLRenderPassDescriptor, size: SIMD2<Float>, present: MTLDrawable? = nil, wait: Bool = false) {
         guard let cb = queue.makeCommandBuffer() else { return }
-        // 太陽は視点に少しついてくる (後ろを見ても暗くならない)
+        // The sun partly follows the camera so the back view is not dark
         let sun = simd_normalize(camera.right * -0.45 + V3(0, 0.75, 0) - V3(camera.forward.x, 0, camera.forward.z) * 0.8)
         let sr = simd_normalize(simd_cross(V3(0, 1, 0), sun)), su = simd_cross(sun, sr), c = V3(0, 85, 0), R: Float = 125
         let light = simd_float4x4(rows: [SIMD4(sr / R, -simd_dot(sr, c) / R), SIMD4(su / R, -simd_dot(su, c) / R), SIMD4(-sun / 500, 0.5 + simd_dot(sun, c) / 500), SIMD4(0, 0, 0, 1)])
@@ -196,7 +196,7 @@ public final class SceneRenderer {
         if wait { cb.waitUntilCompleted() }
     }
 
-    /// 画面なしで画像を作る (動作確認用)
+    /// Renders off screen (used by the checks)
     public func image(width: Int, height: Int) -> [UInt8] {
         func tex(_ f: MTLPixelFormat, _ n: Int, _ m: MTLStorageMode) -> MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: width, height: height, mipmapped: false)

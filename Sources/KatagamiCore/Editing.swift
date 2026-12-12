@@ -4,18 +4,18 @@
 import Foundation
 import simd
 
-/// 編集操作。左右対称の相手と、左右連動の型紙へも同時に反映する。
+/// Editing operations. Changes also propagate to symmetric counterparts and linked mirror pieces.
 extension Document {
     static let flip = Vec2(-1, 1)
 
-    /// 対称の相手の点番号。中心線上の点なら自分自身。
+    /// Index of the mirrored point; a point on the center line is its own partner.
     public func partner(_ p: Piece, _ i: Int) -> Int? {
         guard p.symmetric else { return nil }
         return p.points.indices.first { simd_distance(p.points[$0].p, p.points[i].p * Self.flip) < 0.01 }
     }
     public func isSymmetric(_ p: Piece) -> Bool { p.symmetric && p.points.indices.allSatisfy { partner(p, $0) != nil } }
 
-    /// 同じ型紙のいくつかの点をまとめて変える
+    /// Changes several points of one piece at once
     private mutating func edit(_ k: Int, _ idx: [Int], _ f: (inout PatternPoint, Int) -> Void) {
         let mates = idx.map { partner(pieces[k], $0) }
         for i in idx { f(&pieces[k].points[i], i) }
@@ -37,7 +37,7 @@ extension Document {
         guard let l = locate(edge: id) else { return }
         edit(l.piece, [l.index]) { p, _ in p.p = q }
     }
-    /// ハンドルを動かす。なめらかにつながっていた点は、反対側の向きもそろえる。
+    /// Moves a handle. If the point was smooth, the opposite handle is kept aligned.
     public mutating func moveHandle(_ id: Int, out: Bool, to h: Vec2) {
         guard let l = locate(edge: id) else { return }
         let onAxis = partner(pieces[l.piece], l.index) == l.index
@@ -74,7 +74,7 @@ extension Document {
         if let m, m != id { setHandles(m, b * Self.flip, a * Self.flip) }
         syncLink(from: p.id)
     }
-    /// 始点を固定し、向きと形を保って長さを変える。中心線をまたぐ対称な辺は両側へ伸ばす。
+    /// Changes the length while keeping the start point, direction and shape. A symmetric edge across the center line grows both ways.
     public mutating func setEdgeLength(_ id: Int, _ len: Double) {
         guard let l = locate(edge: id), len > 0.1 else { return }
         let p = pieces[l.piece], c = p.edge(l.index), f = len / max(c.length, 1e-6), j = (l.index + 1) % p.points.count
@@ -85,7 +85,7 @@ extension Document {
             edit(l.piece, [l.index, j]) { q, i in if i == j { q.p = c.a + (c.d - c.a) * f; q.hIn *= f } else { q.hOut *= f } }
         }
     }
-    /// 辺に点を足す。中心線をまたぐ辺では左右に 1 点ずつ (中央付近なら中央に 1 点)。
+    /// Adds a point to an edge. An edge across the center line gets one on each side (or a single center point when close to it).
     public mutating func split(_ id: Int, t: Double) {
         guard let l = locate(edge: id) else { return }
         guard ownMirror(id) == id else { splitEdge(id, t: t); return }
@@ -99,7 +99,7 @@ extension Document {
         let d = pieces[m.piece].edge((m.index + 1) % pieces[m.piece].points.count)
         splitEdge(second, t: d.parameter(atLengthRatio: (1 - 2 * r) / (1 - r)))
     }
-    /// 2 辺を縫い合わせる。左右対称・左右連動の相手があれば反対側も縫う。戻り値は縫った本数。
+    /// Sews two edges together, and their mirrored counterparts if any. Returns the number of seams made.
     @discardableResult
     public mutating func sew(_ a: Int, _ b: Int, reversed: Bool) -> Int {
         guard a != b else { return 0 }
@@ -120,7 +120,7 @@ extension Document {
         let es = [edge, mirrorEdge(edge) ?? edge]
         for i in seams.indices where es.contains(seams[i].a) || es.contains(seams[i].b) { seams[i].reversed.toggle() }
     }
-    /// 型紙台の座標で描いた多角形から型紙を作る。上端の中央を原点にする。
+    /// Makes a piece from a polygon drawn in board coordinates. The origin is the center of its top edge.
     public mutating func addPolygon(_ q: [Vec2], name: String) -> Int {
         var lo = q[0], hi = q[0]; for p in q { lo = simd_min(lo, p); hi = simd_max(hi, p) }
         let o = Vec2((lo.x + hi.x) / 2, hi.y)

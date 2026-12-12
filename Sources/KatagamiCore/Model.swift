@@ -6,41 +6,41 @@ import simd
 
 public typealias Vec2 = SIMD2<Double>
 
-/// 型紙の輪郭点。単位は cm。`hIn`/`hOut` は点からの相対位置で、両方ゼロなら直線。
-/// 点 i から点 i+1 までを「辺 i」と呼び、辺の ID は始点の ID を使う。
+/// Outline point, in cm. `hIn`/`hOut` are relative to the point; the edge is straight when both are zero.
+/// Edge i runs from point i to point i+1 and is identified by the ID of its start point.
 public struct PatternPoint: Codable, Identifiable, Equatable {
     public var id: Int
     public var p: Vec2
     public var hIn: Vec2 = .zero
     public var hOut: Vec2 = .zero
-    /// この点から始まる辺の縫い代 (cm)
+    /// Seam allowance (cm) of the edge starting at this point
     public var allowance: Double = 1.0
     public init(id: Int, p: Vec2, hIn: Vec2 = .zero, hOut: Vec2 = .zero, allowance: Double = 1.0) {
         self.id = id; self.p = p; self.hIn = hIn; self.hOut = hOut; self.allowance = allowance
     }
 }
 
-/// 着せ付け前に型紙を体のまわりのどこへ置くか
+/// Where a piece is placed around the body before draping
 public enum Slot: String, Codable, CaseIterable, Identifiable {
     case front, back, leftArm, rightArm, neck, skirtFront, skirtBack, waist, leftLeg, rightLeg
     public var id: String { rawValue }
     public var label: String {
         switch self {
-        case .front: "胴の前"; case .back: "胴の後ろ"
-        case .leftArm: "左腕に巻く"; case .rightArm: "右腕に巻く"
-        case .neck: "首に巻く"; case .waist: "ウエストに巻く"
-        case .skirtFront: "腰の前"; case .skirtBack: "腰の後ろ"
-        case .leftLeg: "左脚に巻く"; case .rightLeg: "右脚に巻く"
+        case .front: "Torso Front"; case .back: "Torso Back"
+        case .leftArm: "Around Left Arm"; case .rightArm: "Around Right Arm"
+        case .neck: "Around Neck"; case .waist: "Around Waist"
+        case .skirtFront: "Hip Front"; case .skirtBack: "Hip Back"
+        case .leftLeg: "Around Left Leg"; case .rightLeg: "Around Right Leg"
         }
     }
 }
 
 public struct Arrangement: Codable, Equatable {
     public var slot: Slot
-    public var dx = 0.0      // 横ずれ (cm)
-    public var dy = 0.0      // 上下ずれ (cm)
-    public var dist = 0.0    // 体からの追加距離 (cm)
-    public var turn = 0.0    // 軸まわりの回転 (度)
+    public var dx = 0.0      // sideways offset (cm)
+    public var dy = 0.0      // vertical offset (cm)
+    public var dist = 0.0    // extra distance from the body (cm)
+    public var turn = 0.0    // rotation around the axis (degrees)
     public init(_ slot: Slot, dx: Double = 0, dy: Double = 0, dist: Double = 0, turn: Double = 0) {
         self.slot = slot; self.dx = dx; self.dy = dy; self.dist = dist; self.turn = turn
     }
@@ -50,11 +50,11 @@ public struct Piece: Codable, Identifiable, Equatable {
     public var id: Int
     public var name: String
     public var points: [PatternPoint]
-    /// 型紙台の上での位置。`points` は型紙ごとのローカル座標 (y が上)。
+    /// Position on the pattern board. `points` are in piece-local coordinates (y up).
     public var board: Vec2 = .zero
-    /// x=0 を中心線として左右対称に編集する
+    /// Edit symmetrically about the center line x=0
     public var symmetric = false
-    /// 左右反転で連動する相手の型紙
+    /// Linked piece that mirrors this one
     public var link: Int? = nil
     public var fabric = 0
     public var arrangement: Arrangement
@@ -79,9 +79,9 @@ public struct Piece: Codable, Identifiable, Equatable {
 
 public struct Seam: Codable, Identifiable, Equatable {
     public var id: Int
-    public var a: Int          // 辺 ID
+    public var a: Int          // edge ID
     public var b: Int
-    /// true: a の始点と b の終点を合わせる
+    /// true: the start of a meets the end of b
     public var reversed = true
     public init(id: Int, a: Int, b: Int, reversed: Bool = true) { self.id = id; self.a = a; self.b = b; self.reversed = reversed }
 }
@@ -89,20 +89,20 @@ public struct Seam: Codable, Identifiable, Equatable {
 public struct Fabric: Codable, Equatable {
     public var name: String
     public var density: Double      // g/m²
-    public var stretch: Double      // 引っ張り剛性 dyn/cm (たて・よこ)
-    public var shear: Double        // 斜め方向の剛性 dyn/cm
-    public var bend: Double         // 曲げ剛性 dyn·cm
+    public var stretch: Double      // stretch stiffness along warp and weft, dyn/cm
+    public var shear: Double        // stiffness on the bias, dyn/cm
+    public var bend: Double         // bending stiffness, dyn·cm
     public var color: SIMD3<Double>
     public init(_ name: String, density: Double, stretch: Double, shear: Double, bend: Double, color: SIMD3<Double>) {
         self.name = name; self.density = density; self.stretch = stretch; self.shear = shear; self.bend = bend; self.color = color
     }
     public static let presets: [Fabric] = [
-        Fabric("天竺ニット", density: 160, stretch: 6e4, shear: 3e4, bend: 15, color: [0.90, 0.89, 0.85]),
-        Fabric("綿ブロード", density: 120, stretch: 8e5, shear: 1.2e5, bend: 60, color: [0.47, 0.62, 0.74]),
-        Fabric("ウール", density: 260, stretch: 5e5, shear: 8e4, bend: 120, color: [0.42, 0.30, 0.30]),
-        Fabric("デニム", density: 400, stretch: 1.5e6, shear: 4e5, bend: 600, color: [0.22, 0.31, 0.46]),
-        Fabric("サテン", density: 110, stretch: 6e5, shear: 4e4, bend: 8, color: [0.70, 0.40, 0.45]),
-        Fabric("芯を貼った綿", density: 200, stretch: 4e6, shear: 2e6, bend: 900, color: [0.40, 0.54, 0.66]),
+        Fabric("Jersey Knit", density: 160, stretch: 6e4, shear: 3e4, bend: 15, color: [0.90, 0.89, 0.85]),
+        Fabric("Cotton Broadcloth", density: 120, stretch: 8e5, shear: 1.2e5, bend: 60, color: [0.47, 0.62, 0.74]),
+        Fabric("Wool", density: 260, stretch: 5e5, shear: 8e4, bend: 120, color: [0.42, 0.30, 0.30]),
+        Fabric("Denim", density: 400, stretch: 1.5e6, shear: 4e5, bend: 600, color: [0.22, 0.31, 0.46]),
+        Fabric("Satin", density: 110, stretch: 6e5, shear: 4e4, bend: 8, color: [0.70, 0.40, 0.45]),
+        Fabric("Interfaced Cotton", density: 200, stretch: 4e6, shear: 2e6, bend: 900, color: [0.40, 0.54, 0.66]),
     ]
 }
 
@@ -115,10 +115,10 @@ public struct BodySpec: Codable, Equatable {
         self.shoulder = shoulder; self.arm = arm; self.head = head; self.bustShape = bustShape
     }
     public static let presets: [BodySpec] = [
-        BodySpec("女性 M", height: 158, bust: 83, waist: 66, hip: 91, shoulder: 38, arm: 52, head: 21.5, bustShape: 1),
-        BodySpec("男性 M", height: 171, bust: 92, waist: 78, hip: 93, shoulder: 43, arm: 57, head: 23, bustShape: 0),
-        BodySpec("子ども 110", height: 110, bust: 57, waist: 52, hip: 60, shoulder: 28, arm: 35, head: 18.5, bustShape: 0),
-        BodySpec("子ども 130", height: 130, bust: 64, waist: 56, hip: 68, shoulder: 32, arm: 42, head: 20, bustShape: 0),
+        BodySpec("Women M", height: 158, bust: 83, waist: 66, hip: 91, shoulder: 38, arm: 52, head: 21.5, bustShape: 1),
+        BodySpec("Men M", height: 171, bust: 92, waist: 78, hip: 93, shoulder: 43, arm: 57, head: 23, bustShape: 0),
+        BodySpec("Child 110", height: 110, bust: 57, waist: 52, hip: 60, shoulder: 28, arm: 35, head: 18.5, bustShape: 0),
+        BodySpec("Child 130", height: 130, bust: 64, waist: 56, hip: 68, shoulder: 32, arm: 42, head: 20, bustShape: 0),
     ]
     public var neckBaseY: Double { height - head * 1.12 }
     public var shoulderY: Double { neckBaseY * 0.952 }
@@ -127,7 +127,7 @@ public struct BodySpec: Codable, Equatable {
     public var hipY: Double { neckBaseY * 0.584 }
     public var crotchY: Double { neckBaseY * 0.533 }
     public var kneeY: Double { neckBaseY * 0.30 }
-    /// 首の付け根の半径
+    /// Radius at the base of the neck
     public var neckR: Double { 1.9 + bust * 0.041 }
 }
 
@@ -161,14 +161,14 @@ public struct Document: Codable, Equatable {
         return id
     }
 
-    /// 辺の左右反対側にあたる辺。左右連動の型紙では相手の同じ番号の辺。
+    /// Edge on the opposite side of the garment. For a linked piece, the edge with the same index on its partner.
     public func mirrorEdge(_ id: Int) -> Int? {
         guard let l = locate(edge: id) else { return nil }
         let p = pieces[l.piece], n = p.points.count
         if let k = p.link, let m = pieceIndex(k) { return l.index < pieces[m].points.count ? pieces[m].points[l.index].id : nil }
         return ownMirror(id)
     }
-    /// 同じ型紙の中で左右反対側にある辺
+    /// Mirrored edge within the same piece
     public func ownMirror(_ id: Int) -> Int? {
         guard let l = locate(edge: id), pieces[l.piece].symmetric else { return nil }
         let p = pieces[l.piece], n = p.points.count
@@ -176,13 +176,13 @@ public struct Document: Codable, Equatable {
         return (0..<n).first { simd_distance(p.points[$0].p, b) < 0.01 && simd_distance(p.points[($0 + 1) % n].p, a) < 0.01 }.map { p.points[$0].id }
             ?? (0..<n).first { simd_distance(p.points[$0].p, a) < 0.01 && simd_distance(p.points[($0 + 1) % n].p, b) < 0.01 }.map { p.points[$0].id }
     }
-    /// 縫い目ごとの記号番号。左右で対になる縫い目には同じ番号を付ける。
+    /// Label number of each seam. Seams that mirror each other share a number.
     public func seamLabels() -> [Int] {
         var out = [Int](repeating: -1, count: seams.count), next = 0
         for i in seams.indices where out[i] < 0 {
             out[i] = next
             let a = mirrorEdge(seams[i].a), b = mirrorEdge(seams[i].b)
-            // 片側しか対称でない場合 (ベルトなど) は、対称な側の対応だけで組にする
+            // If only one side is symmetric (a waistband, say), pair the seams by that side alone
             if a != nil || b != nil, let j = seams.firstIndex(where: { s in
                 func ok(_ x: Int, _ y: Int) -> Bool { (a == nil || a == x) && (b == nil || b == y) }
                 return ok(s.a, s.b) || ok(s.b, s.a) }), out[j] < 0 { out[j] = next }
@@ -191,7 +191,7 @@ public struct Document: Codable, Equatable {
         return out
     }
 
-    /// 左右反転した連動コピーを作る。点の並び順は元と同じに保つ。
+    /// Makes a linked, mirrored copy. The point order stays the same as the original.
     public mutating func addMirror(of id: Int, name: String, board: Vec2, slot: Slot) -> Int? {
         guard let k = pieceIndex(id), pieces[k].link == nil else { return nil }
         let nid = newID()
@@ -204,7 +204,7 @@ public struct Document: Codable, Equatable {
         syncLink(from: id)
         return nid
     }
-    /// 連動相手へ輪郭を反転して写す
+    /// Copies the mirrored outline to the linked piece
     public mutating func syncLink(from id: Int) {
         guard let k = pieceIndex(id), let l = pieces[k].link, let m = pieceIndex(l) else { return }
         let src = pieces[k]
@@ -217,7 +217,7 @@ public struct Document: Codable, Equatable {
         pieces[m].fabric = src.fabric
     }
 
-    /// 辺を t (0...1, 曲線パラメータ) で分割する。縫い合わせ相手も同じ長さ比で分割し、縫い目を保つ。
+    /// Splits an edge at t (0...1, curve parameter). Edges sewn to it are split at the same length ratio so the seams survive.
     public mutating func splitEdge(_ id: Int, t: Double) {
         guard let l = locate(edge: id) else { return }
         let c = pieces[l.piece].edge(l.index)
@@ -225,7 +225,7 @@ public struct Document: Codable, Equatable {
         guard total > 0 else { return }
         var ratio = [id: Cubic(c.split(t).0).length / total]
         var queue = [id]
-        // 縫い目と左右連動をたどって、同時に割るべき辺をすべて集める
+        // Follow seams, symmetry and links to collect every edge that must be split together
         while let e = queue.popLast() {
             let r = ratio[e]!
             func visit(_ o: Int, _ ro: Double) { if ratio[o] == nil { ratio[o] = ro; queue.append(o) } }

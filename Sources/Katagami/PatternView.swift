@@ -45,7 +45,7 @@ final class PatternCanvas: NSView {
         needsDisplay = true
     }
 
-    // MARK: 当たり判定
+    // MARK: Hit testing
     private func hitPoint(_ q: Vec2) -> Int? {
         var best = 8 / scale, id: Int?
         for p in model.doc.pieces { for v in p.points { let d = simd_distance(v.p + p.board, q); if d < best { best = d; id = v.id } } }
@@ -59,7 +59,7 @@ final class PatternCanvas: NSView {
     private func hitPiece(_ q: Vec2) -> Int? {
         model.doc.pieces.last { p in pointInPolygon(q - p.board, p.points.indices.flatMap { p.edge($0).flatten(16).dropLast() }) }?.id
     }
-    /// いまハンドルを表示している点
+    /// Points whose handles are currently visible
     private var handlePoints: [Int] {
         switch model.selection {
         case .point(let i): return [i]
@@ -79,7 +79,7 @@ final class PatternCanvas: NSView {
         return nil
     }
 
-    // MARK: 操作
+    // MARK: Interaction
     override func mouseDown(with e: NSEvent) {
         window?.makeFirstResponder(self)
         let q = W(e)
@@ -104,8 +104,8 @@ final class PatternCanvas: NSView {
                 model.edit { n = $0.sew(f.edge, g.id, reversed: rev) }
                 model.selection = .edge(g.id)
                 let a = model.doc.edgeLength(f.edge), b = model.doc.edgeLength(g.id)
-                model.say(String(format: "縫い合わせました %.1fcm と %.1fcm", a, b) + (n > 1 ? "（左右反対側も）" : ""))
-            } else { model.sewFirst = (edge: g.id, t: g.t); model.say("相手の辺をクリックしてください") }
+                model.say(String(format: "Sewn: %.1f cm to %.1f cm", a, b) + (n > 1 ? " (and the mirrored side)" : ""))
+            } else { model.sewFirst = (edge: g.id, t: g.t); model.say("Now click the edge to sew it to.") }
         case .pen:
             if let f = model.penPoints.first, model.penPoints.count > 2, simd_distance(f, q) < 10 / scale { closePen() }
             else { model.penPoints.append(snap(q, e, model.penPoints.last)) }
@@ -120,7 +120,7 @@ final class PatternCanvas: NSView {
     private func add(_ pts: [Vec2]) {
         guard abs(signedArea(pts)) > 1 else { return }
         var id = 0
-        model.edit { id = $0.addPolygon(pts, name: "型紙 \($0.pieces.count + 1)") }
+        model.edit { id = $0.addPolygon(pts, name: "Piece \($0.pieces.count + 1)") }
         model.tool = .select; model.selection = .piece(id)
     }
     private func round1(_ p: Vec2) -> Vec2 { Vec2((p.x * 10).rounded() / 10, (p.y * 10).rounded() / 10) }
@@ -165,7 +165,7 @@ final class PatternCanvas: NSView {
         offset += q * (scale - s); scale = s; needsDisplay = true
     }
 
-    // MARK: 描画
+    // MARK: Drawing
     static func seamColor(_ i: Int) -> NSColor { NSColor(hue: CGFloat((Double(i) * 0.381966).truncatingRemainder(dividingBy: 1)), saturation: 0.75, brightness: 0.95, alpha: 1) }
     private func trace(_ c: CGContext, _ pts: [Vec2], _ o: Vec2, close: Bool) {
         c.beginPath(); for (i, p) in pts.enumerated() { i == 0 ? c.move(to: S(p + o)) : c.addLine(to: S(p + o)) }; if close { c.closePath() }
@@ -180,7 +180,7 @@ final class PatternCanvas: NSView {
         guard let c = NSGraphicsContext.current?.cgContext else { return }
         let doc = model.doc
         NSColor(white: 0.13, alpha: 1).setFill(); c.fill(bounds)
-        // 方眼 (1cm / 10cm)
+        // Grid (1 cm / 10 cm)
         for (step, a) in [(1.0, 0.05), (10.0, 0.11)] where step * scale > 5 {
             c.setStrokeColor(gray: 1, alpha: a); c.setLineWidth(1); c.beginPath()
             var x = (-offset.x / scale / step).rounded(.up) * step
@@ -206,13 +206,13 @@ final class PatternCanvas: NSView {
             c.setStrokeColor(gray: 1, alpha: k == selPiece ? 1 : 0.75); c.setLineWidth(1.5); c.strokePath()
             let b = p.bounds, mid = S((b.min + b.max) / 2 + p.board), w = (b.max.x - b.min.x) * scale
             if w > 60 {
-                label(p.name, mid, min(13, w / CGFloat(max(p.name.count, 1)) * 0.9), .white, bold: true)
-                var tags: [String] = []; if p.symmetric { tags.append("左右対称") }; if p.link != nil { tags.append("左右連動") }
-                if !tags.isEmpty && (b.max.y - b.min.y) * scale > 60 { label(tags.joined(separator: "・"), CGPoint(x: mid.x, y: mid.y - 16), 10, NSColor(white: 1, alpha: 0.6)) }
+                label(p.name, mid, min(13, w / CGFloat(max(p.name.count, 1)) * 1.6), .white, bold: true)
+                var tags: [String] = []; if p.symmetric { tags.append("Symmetric") }; if p.link != nil { tags.append("Linked") }
+                if !tags.isEmpty && (b.max.y - b.min.y) * scale > 60 { label(tags.joined(separator: " · "), CGPoint(x: mid.x, y: mid.y - 16), 10, NSColor(white: 1, alpha: 0.6)) }
             }
             if p.symmetric { c.setStrokeColor(gray: 1, alpha: 0.16); c.setLineWidth(1); c.setLineDash(phase: 0, lengths: [8, 4, 2, 4]); trace(c, [Vec2(0, b.min.y), Vec2(0, b.max.y)], p.board, close: false); c.strokePath(); c.setLineDash(phase: 0, lengths: []) }
         }
-        // 縫い目: 同じ色と記号どうしが縫われる。▲ の向きをそろえて縫う
+        // Seams: matching colors and letters are sewn together, with the arrows pointing the same way
         for (i, s) in doc.seams.enumerated() {
             let col = Self.seamColor(labels[i])
             for (e, fwd) in [(s.a, true), (s.b, !s.reversed)] {
@@ -247,7 +247,7 @@ final class PatternCanvas: NSView {
                 label(String(format: "%.1f cm", cu.length), CGPoint(x: q.x, y: q.y + 20), 12, .white, bold: true, box: .controlAccentColor)
             }
         }
-        // 点とハンドル
+        // Points and handles
         var selPoint = -1; if case .point(let i) = model.selection { selPoint = i }
         for (k, p) in doc.pieces.enumerated() { for v in p.points {
             let q = S(v.p + p.board), r: CGFloat = v.id == selPoint ? 5 : (k == selPiece ? 4 : 2.5)

@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Katagami.app を dist/ に作る
+# Builds dist/Katagami.app
 set -e
 cd "$(dirname "$0")"
 swift build -c release --product Katagami
@@ -16,20 +16,20 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>CFBundleVersion</key><string>1</string>
-<key>CFBundleDevelopmentRegion</key><string>ja</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>
 <key>UTTypeIdentifier</key><string>com.watchanlab.katagami.pattern</string>
-<key>UTTypeDescription</key><string>Katagami の型紙</string>
+<key>UTTypeDescription</key><string>Katagami Pattern</string>
 <key>UTTypeConformsTo</key><array><string>public.json</string></array>
 <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>katagami</string></array></dict>
 </dict></array>
 <key>CFBundleDocumentTypes</key><array><dict>
-<key>CFBundleTypeName</key><string>Katagami の型紙</string><key>CFBundleTypeRole</key><string>Editor</string>
+<key>CFBundleTypeName</key><string>Katagami Pattern</string><key>CFBundleTypeRole</key><string>Editor</string>
 <key>LSItemContentTypes</key><array><string>com.watchanlab.katagami.pattern</string></array>
 </dict></array>
 </dict></plist>
 P
 codesign --force --sign - "$APP" 2>/dev/null
-echo "できました: $PWD/$APP"
+echo "Built: $PWD/$APP"
