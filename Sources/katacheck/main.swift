@@ -37,6 +37,21 @@ do {
     let sq = [Vec2(0, 0), Vec2(20, 0), Vec2(20, 30), Vec2(0, 30)]
     _ = d.addPolygon(sq, name: "A"); _ = d.addPolygon(sq, name: "B")
     check(d.pieces.map(\.arrangement.slot) == [.front, .back], "second drawn piece starts on the back")
+    // Resize a drawn piece unevenly, as happens with a mouse, then make it symmetric
+    var g = d; let a = g.pieces[0].id, far = g.pieces[0].points.first { $0.p.x > 0 && $0.p.y < -1 }!
+    g.movePoint(far.id, to: far.p + Vec2(6, 0.2))
+    let up = g.pieces[0].points.first { $0.p.x > 0 && $0.p.y > -1 }!; g.movePoint(up.id, to: up.p + Vec2(5.8, 0))
+    check(g.makeSymmetric(a) && g.isSymmetric(g.pieces[0]), "a slightly uneven piece can be made symmetric")
+    var bad = d; bad.movePoint(far.id, to: far.p + Vec2(9, 0)); let was = bad.pieces
+    check(!bad.makeSymmetric(a) && bad.pieces == was, "a lopsided piece is refused and left alone")
+    for q in Templates.document(BodySpec.presets[0], shirt: true, skirt: true).pieces.map(\.id) {
+        var t = Templates.document(BodySpec.presets[0], shirt: true, skirt: true); let k = t.pieceIndex(q)!
+        if t.pieces[k].symmetric { check(t.makeSymmetric(q), "template piece \(t.pieces[k].name) stays symmetric") }
+    }
+    var e = Templates.document(BodySpec.presets[0], shirt: true, skirt: false)
+    let src = e.pieces[0], before = e.seams, n = e.duplicate(src.id)!, c = e.pieces[e.pieceIndex(n)!]
+    check(c.points.map(\.p) == src.points.map(\.p) && c.points.map(\.allowance) == src.points.map(\.allowance) && c.symmetric == src.symmetric
+          && Set(c.points.map(\.id)).isDisjoint(with: src.points.map(\.id)) && e.seams == before, "duplicate copies the shape but not the seams")
 }
 let quick = CommandLine.arguments.contains("--quick")
 

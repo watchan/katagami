@@ -15,6 +15,31 @@ extension Document {
     }
     public func isSymmetric(_ p: Piece) -> Bool { p.symmetric && p.points.indices.allSatisfy { partner(p, $0) != nil } }
 
+    /// Turns on symmetric editing: puts the center line in the middle of the piece and evens out small differences
+    /// between the two sides (up to `tolerance` cm). Returns false, changing nothing, if the piece isn't close to symmetric.
+    public mutating func makeSymmetric(_ id: Int, tolerance: Double = 0.5) -> Bool {
+        guard let k = pieceIndex(id) else { return false }
+        var p = pieces[k]
+        let c = Vec2((p.bounds.min.x + p.bounds.max.x) / 2, 0), n = p.points.count
+        for i in 0..<n { p.points[i].p -= c }
+        // Mirroring reverses the outline, so point i pairs with s - i for some fixed s
+        func error(_ s: Int) -> Double { (0..<n).map { simd_distance(p.points[$0].p * Self.flip, p.points[(s - $0 + 2 * n) % n].p) }.max()! }
+        guard let s = (0..<n).min(by: { error($0) < error($1) }), error(s) <= tolerance else { return false }
+        let o = p.points
+        for i in 0..<n {
+            let m = o[(s - i + 2 * n) % n]
+            p.points[i].p = (o[i].p + m.p * Self.flip) / 2
+            p.points[i].hIn = (o[i].hIn + m.hOut * Self.flip) / 2
+            p.points[i].hOut = (o[i].hOut + m.hIn * Self.flip) / 2
+        }
+        p.symmetric = true; p.board += c
+        guard isSymmetric(p) else { return false }
+        pieces[k] = p
+        if let l = p.link, let m = pieceIndex(l) { pieces[m].symmetric = true; pieces[m].board -= c }
+        syncLink(from: id)
+        return true
+    }
+
     /// Changes several points of one piece at once
     private mutating func edit(_ k: Int, _ idx: [Int], _ f: (inout PatternPoint, Int) -> Void) {
         let mates = idx.map { partner(pieces[k], $0) }
@@ -120,13 +145,21 @@ extension Document {
         let es = [edge, mirrorEdge(edge) ?? edge]
         for i in seams.indices where es.contains(seams[i].a) || es.contains(seams[i].b) { seams[i].reversed.toggle() }
     }
+    /// Where a new piece starts: on the back if something already covers the front, so pieces don't land on top of each other
+    private var freeSlot: Slot { pieces.contains { $0.arrangement.slot == .front } && !pieces.contains { $0.arrangement.slot == .back } ? .back : .front }
+    /// Copies a piece as an independent one, without its seams. A copied front becomes the back if there is none yet.
+    public mutating func duplicate(_ id: Int) -> Int? {
+        guard let k = pieceIndex(id) else { return nil }
+        let p = pieces[k]; var a = p.arrangement
+        if a.slot == .front { a.slot = freeSlot }
+        return addPiece(name: p.name + " copy", p.points.map { ($0.p, $0.hIn, $0.hOut) }, board: p.board + Vec2(p.bounds.max.x - p.bounds.min.x + 6, 0),
+                        symmetric: p.symmetric, fabric: p.fabric, arrangement: a, allowance: p.points.map(\.allowance))
+    }
     /// Makes a piece from a polygon drawn in board coordinates. The origin is the center of its top edge.
     public mutating func addPolygon(_ q: [Vec2], name: String) -> Int {
         var lo = q[0], hi = q[0]; for p in q { lo = simd_min(lo, p); hi = simd_max(hi, p) }
         let o = Vec2((lo.x + hi.x) / 2, hi.y)
         let ccw = signedArea(q) >= 0 ? q : q.reversed()
-        // Start on the back if something already covers the front, so pieces don't land on top of each other
-        let slot: Slot = pieces.contains { $0.arrangement.slot == .front } && !pieces.contains { $0.arrangement.slot == .back } ? .back : .front
-        return addPiece(name: name, ccw.map { ($0 - o, .zero, .zero) }, board: o, arrangement: Arrangement(slot, dist: 4))
+        return addPiece(name: name, ccw.map { ($0 - o, .zero, .zero) }, board: o, arrangement: Arrangement(freeSlot, dist: 4))
     }
 }

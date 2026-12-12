@@ -101,8 +101,8 @@ struct Inspector: View {
         }.font(.system(size: 11))
         Toggle("Edit symmetrically", isOn: Binding(get: { p.symmetric }, set: { v in model.edit { d in
             guard let k = d.pieceIndex(p.id) else { return }
-            d.pieces[k].symmetric = v
-            if v && !d.isSymmetric(d.pieces[k]) { d.pieces[k].symmetric = false; DispatchQueue.main.async { model.say("This piece is not symmetric, so symmetric editing cannot be turned on.") } }
+            if !v { d.pieces[k].symmetric = false }
+            else if !d.makeSymmetric(p.id) { DispatchQueue.main.async { model.say("This piece is not symmetric, so symmetric editing cannot be turned on.") } }
         } })).font(.system(size: 11))
         HStack {
             if p.link == nil {
@@ -119,6 +119,7 @@ struct Inspector: View {
             }
             Button("Delete") { model.selection = .piece(p.id); model.deleteSelection() }
         }.controlSize(.small)
+        Button("Duplicate") { var n: Int?; model.edit { n = $0.duplicate(p.id) }; if let n { model.selection = .piece(n) } }.controlSize(.small)
         Divider()
         head("Placement Before Draping")
         Text("Where the piece starts around the body. Garments with a larger Distance are worn on the outside.").font(.system(size: 10)).foregroundStyle(.secondary)
