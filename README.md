@@ -11,11 +11,14 @@ A macOS app for drafting sewing patterns in 2D, stitching them together, draping
 - **Draft** — edit points and curves, set exact lengths, darts, per-edge seam allowances, symmetric and linked mirror editing
 - **Sew** — click two edges to join them; differences in length are shown
 - **Drape** — cloth simulation. Edit the pattern or the body while the garment is worn, and see where the fabric is stretched
+- **Fabric** — eight presets from jersey to leather, with adjustable drape and surface (weave, yarn size, relief, shine, fuzz)
 - **Body** — generated from height, bust, waist, hips and other measurements
 - **Templates** — a T-shirt and a skirt drafted for the body you enter
 - **Print** — full-scale PDF, tiled on A4 or as one large page, with seam allowances, notches, grainlines and fold lines
 
 Not there yet: bag and trouser templates, buttons and zippers, posing, internal cutouts, US Letter tiling.
+
+![Jersey, broadcloth, wool, denim, satin, interfaced cotton, linen and leather](docs/fabrics.png)
 
 ## Build
 
@@ -40,10 +43,10 @@ open dist/Katagami.app
 | `W` | Add point | `A` | Reset to before sewing |
 | `E` | Curve / straight | `S` | Show strain |
 | `R` | Sew | `D` | Show body |
-| `T` | Pen | `F` | Fit pattern in view |
+| `T` | Pen | `F` | Fit both views |
 | `G` | Rectangle | `X` | Delete |
 
-In the 3D view, drag to orbit (while the simulation is running, dragging the fabric pulls it), Shift-drag to pan, and scroll to zoom.
+In the 3D view, drag to orbit (while the simulation is running, dragging the fabric pulls it), Shift-drag to pan, and scroll to zoom in on the fabric under the pointer.
 
 ## Development
 

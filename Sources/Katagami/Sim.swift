@@ -84,11 +84,13 @@ final class SimController: @unchecked Sendable {
             lock.unlock()
             let t0 = CFAbsoluteTimeGetCurrent()
 
-            var remesh = spd, newBody = false
+            var remesh = spd, newBody = false, newLook = false
             let old = doc
             if let nd {
                 if body == nil || nd.body != doc.body { publish { $0.building = true }; body = Body(nd.body); newBody = true }
-                remesh = remesh || nd.pieces != doc.pieces || nd.seams != doc.seams || nd.fabrics != doc.fabrics || solver == nil
+                remesh = remesh || nd.pieces != doc.pieces || nd.seams != doc.seams || solver == nil
+                    || nd.fabrics.count != doc.fabrics.count || !zip(nd.fabrics, doc.fabrics).allSatisfy { $0.drapesLike($1) }
+                newLook = nd.fabrics != doc.fabrics
                 doc = nd
             }
             guard let body else { continue }
@@ -109,7 +111,7 @@ final class SimController: @unchecked Sendable {
             lastStrain = strain
             let x = s.positions(), e = strain ? s.strain() : nil
             lock.lock()
-            if remesh || doReset || newBody { sceneDoc = doc; sceneMesh = mesh; meshID += 1 }
+            if remesh || doReset || newBody || newLook { sceneDoc = doc; sceneMesh = mesh; meshID += 1 }
             if newBody { sceneBody = body; bodyID += 1 }
             frame = Frame(x: x, strain: e, closed: s.seamClosure >= 1, meshID: meshID); frameID += 1
             lock.unlock()

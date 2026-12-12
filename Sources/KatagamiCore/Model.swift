@@ -86,6 +86,32 @@ public struct Seam: Codable, Identifiable, Equatable {
     public init(id: Int, a: Int, b: Int, reversed: Bool = true) { self.id = id; self.a = a; self.b = b; self.reversed = reversed }
 }
 
+/// How the surface of a fabric is constructed. Only affects rendering.
+public enum Weave: String, Codable, CaseIterable, Identifiable {
+    case knit, plain, twill, satin, brushed, leather
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .knit: "Knit"; case .plain: "Plain Weave"; case .twill: "Twill"
+        case .satin: "Satin"; case .brushed: "Brushed"; case .leather: "Leather Grain"
+        }
+    }
+    var index: Int { Self.allCases.firstIndex(of: self)! }
+}
+
+/// Look of a fabric. Yarn sizes are somewhat larger than life so the texture reads on screen.
+public struct Surface: Codable, Equatable {
+    public var weave = Weave.plain
+    public var yarn = 0.6       // size of one repeat, mm
+    public var relief = 0.5     // depth of the texture, 0...1
+    public var shine = 0.1      // 0...1
+    public var fuzz = 0.2       // soft glow at grazing angles, 0...1
+    public var slub = 0.2       // uneven yarn and color, 0...1
+    public init(_ weave: Weave = .plain, yarn: Double = 0.6, relief: Double = 0.5, shine: Double = 0.1, fuzz: Double = 0.2, slub: Double = 0.2) {
+        self.weave = weave; self.yarn = yarn; self.relief = relief; self.shine = shine; self.fuzz = fuzz; self.slub = slub
+    }
+}
+
 public struct Fabric: Codable, Equatable {
     public var name: String
     public var density: Double      // g/m²
@@ -93,16 +119,34 @@ public struct Fabric: Codable, Equatable {
     public var shear: Double        // stiffness on the bias, dyn/cm
     public var bend: Double         // bending stiffness, dyn·cm
     public var color: SIMD3<Double>
-    public init(_ name: String, density: Double, stretch: Double, shear: Double, bend: Double, color: SIMD3<Double>) {
-        self.name = name; self.density = density; self.stretch = stretch; self.shear = shear; self.bend = bend; self.color = color
+    public var surface: Surface
+    public init(_ name: String, density: Double, stretch: Double, shear: Double, bend: Double, color: SIMD3<Double>, surface: Surface = Surface()) {
+        self.name = name; self.density = density; self.stretch = stretch; self.shear = shear; self.bend = bend; self.color = color; self.surface = surface
+    }
+    /// Whether two fabrics drape the same, whatever they look like
+    public func drapesLike(_ o: Fabric) -> Bool { density == o.density && stretch == o.stretch && shear == o.shear && bend == o.bend }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        density = try c.decode(Double.self, forKey: .density)
+        stretch = try c.decode(Double.self, forKey: .stretch)
+        shear = try c.decode(Double.self, forKey: .shear)
+        bend = try c.decode(Double.self, forKey: .bend)
+        color = try c.decode(SIMD3<Double>.self, forKey: .color)
+        // Files saved before surfaces existed: borrow the look of the preset with the same mechanics
+        let key = [density, stretch, bend]
+        surface = try c.decodeIfPresent(Surface.self, forKey: .surface)
+            ?? Self.presets.first { key == [$0.density, $0.stretch, $0.bend] }?.surface ?? Surface()
     }
     public static let presets: [Fabric] = [
-        Fabric("Jersey Knit", density: 160, stretch: 6e4, shear: 3e4, bend: 15, color: [0.90, 0.89, 0.85]),
-        Fabric("Cotton Broadcloth", density: 120, stretch: 8e5, shear: 1.2e5, bend: 60, color: [0.47, 0.62, 0.74]),
-        Fabric("Wool", density: 260, stretch: 5e5, shear: 8e4, bend: 120, color: [0.42, 0.30, 0.30]),
-        Fabric("Denim", density: 400, stretch: 1.5e6, shear: 4e5, bend: 600, color: [0.22, 0.31, 0.46]),
-        Fabric("Satin", density: 110, stretch: 6e5, shear: 4e4, bend: 8, color: [0.70, 0.40, 0.45]),
-        Fabric("Interfaced Cotton", density: 200, stretch: 4e6, shear: 2e6, bend: 900, color: [0.40, 0.54, 0.66]),
+        Fabric("Jersey Knit", density: 160, stretch: 6e4, shear: 3e4, bend: 15, color: [0.90, 0.89, 0.85], surface: Surface(.knit, yarn: 1.3, relief: 0.6, shine: 0.04, fuzz: 0.35, slub: 0.25)),
+        Fabric("Cotton Broadcloth", density: 120, stretch: 8e5, shear: 1.2e5, bend: 60, color: [0.47, 0.62, 0.74], surface: Surface(.plain, yarn: 0.5, relief: 0.4, shine: 0.12, fuzz: 0.12, slub: 0.15)),
+        Fabric("Wool", density: 260, stretch: 5e5, shear: 8e4, bend: 120, color: [0.42, 0.30, 0.30], surface: Surface(.brushed, yarn: 1.2, relief: 0.7, shine: 0.02, fuzz: 0.9, slub: 0.7)),
+        Fabric("Denim", density: 400, stretch: 1.5e6, shear: 4e5, bend: 600, color: [0.22, 0.31, 0.46], surface: Surface(.twill, yarn: 0.7, relief: 0.8, shine: 0.06, fuzz: 0.1, slub: 0.8)),
+        Fabric("Satin", density: 110, stretch: 6e5, shear: 4e4, bend: 8, color: [0.70, 0.40, 0.45], surface: Surface(.satin, yarn: 0.35, relief: 0.2, shine: 0.9, fuzz: 0.1, slub: 0.08)),
+        Fabric("Interfaced Cotton", density: 200, stretch: 4e6, shear: 2e6, bend: 900, color: [0.40, 0.54, 0.66], surface: Surface(.plain, yarn: 0.5, relief: 0.4, shine: 0.12, fuzz: 0.12, slub: 0.15)),
+        Fabric("Linen", density: 180, stretch: 1.2e6, shear: 1e5, bend: 150, color: [0.78, 0.71, 0.58], surface: Surface(.plain, yarn: 0.9, relief: 0.8, shine: 0.1, fuzz: 0.1, slub: 0.9)),
+        Fabric("Leather", density: 550, stretch: 2.4e6, shear: 1.6e6, bend: 1200, color: [0.40, 0.23, 0.14], surface: Surface(.leather, yarn: 2.2, relief: 0.6, shine: 0.45, fuzz: 0.0, slub: 0.4)),
     ]
 }
 

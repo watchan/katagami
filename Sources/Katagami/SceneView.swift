@@ -12,14 +12,14 @@ struct SceneView: NSViewRepresentable {
     func updateNSView(_ v: SceneCanvas, context: Context) {
         v.scene?.showBody = model.showBody
         let h = Float(model.doc.body.height)
-        if h != v.height { v.height = h; v.frameBody() }
+        if h != v.height || model.fitRequest != v.fitSeen { v.fitSeen = model.fitRequest; v.height = h; v.frameBody() }
     }
 }
 
 final class SceneCanvas: MTKView, MTKViewDelegate {
     let model: AppModel
     let scene: SceneRenderer?
-    var height: Float = 0
+    var height: Float = 0, fitSeen = 0
     private enum Drag { case none, orbit, pan, cloth(Float) }
     private var dragMode = Drag.none
 
@@ -32,7 +32,7 @@ final class SceneCanvas: MTKView, MTKViewDelegate {
         preferredFramesPerSecond = 60; delegate = self
     }
     required init(coder: NSCoder) { fatalError() }
-    func frameBody() { scene?.camera.target = V3(0, height * 0.52, 0); scene?.camera.distance = height * 2.1 }
+    func frameBody() { scene?.camera = Camera(); scene?.camera.target = V3(0, height * 0.52, 0); scene?.camera.distance = height * 2.1 }
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
     func draw(in view: MTKView) {
         guard let scene, let p = currentRenderPassDescriptor, let d = currentDrawable else { return }
@@ -70,7 +70,13 @@ final class SceneCanvas: MTKView, MTKViewDelegate {
     override func rightMouseDown(with e: NSEvent) { dragMode = .orbit }
     override func rightMouseDragged(with e: NSEvent) { mouseDragged(with: e) }
     override func rightMouseUp(with e: NSEvent) { dragMode = .none }
-    override func scrollWheel(with e: NSEvent) { zoom(exp(Float(-e.scrollingDeltaY) * (e.hasPreciseScrollingDeltas ? 0.005 : 0.05))) }
-    override func magnify(with e: NSEvent) { zoom(1 / (1 + Float(e.magnification))) }
-    private func zoom(_ f: Float) { guard let s = scene else { return }; s.camera.distance = min(900, max(30, s.camera.distance * f)) }
+    override func scrollWheel(with e: NSEvent) { zoom(exp(Float(-e.scrollingDeltaY) * (e.hasPreciseScrollingDeltas ? 0.005 : 0.05)), e) }
+    override func magnify(with e: NSEvent) { zoom(1 / (1 + Float(e.magnification)), e) }
+    /// Zooms about the fabric under the pointer, so you can move right up to it
+    private func zoom(_ f: Float, _ e: NSEvent) {
+        guard let s = scene else { return }
+        let d = min(900, max(14, s.camera.distance * f)), k = d / s.camera.distance
+        if let h = model.sim.pick(origin: s.camera.eye, dir: ray(e)) { s.camera.target = h.point + (s.camera.target - h.point) * k }
+        s.camera.distance = d
+    }
 }

@@ -151,6 +151,8 @@ struct FabricTab: View {
     var body: some View {
         let i = min(sel, model.doc.fabrics.count - 1), f = model.doc.fabrics[i]
         Picker("Fabric", selection: $sel) { ForEach(model.doc.fabrics.indices, id: \.self) { Text(model.doc.fabrics[$0].name).tag($0) } }.font(.system(size: 11))
+        Button("Use for All Pieces") { model.edit { d in for k in d.pieces.indices { d.pieces[k].fabric = i } } }
+            .controlSize(.small).disabled(model.doc.pieces.allSatisfy { $0.fabric == i })
         TextField("Name", text: bind(i, \.name)).textFieldStyle(.roundedBorder).font(.system(size: 12))
         ColorPicker("Color", selection: Binding(get: { Color(red: f.color.x, green: f.color.y, blue: f.color.z) }, set: { c in
             if let n = NSColor(c).usingColorSpace(.sRGB) { model.editLive { $0.fabrics[i].color = [n.redComponent, n.greenComponent, n.blueComponent] } }
@@ -158,9 +160,19 @@ struct FabricTab: View {
         NumberRow(title: "Weight", unit: "g/m²", range: 40...600, step: 5, value: bind(i, \.density))
         log("Stiffness", i, \.stretch, 4.3...6.7); log("Bias", i, \.shear, 4...6.4); log("Bending", i, \.bend, 0.5...3.3)
         Text("Stiffness (along the grain), Bias and Bending run from 0 to 100. They are rough guides, not measurements of real fabric.").font(.system(size: 10)).foregroundStyle(.secondary)
+        Divider()
+        Text("Surface").font(.system(size: 12, weight: .semibold))
+        Picker("Texture", selection: bind(i, \.surface.weave)) { ForEach(Weave.allCases) { Text($0.label).tag($0) } }.font(.system(size: 11))
+        NumberRow(title: "Yarn Size", unit: "mm", range: 0.2...6, value: bind(i, \.surface.yarn))
+        percent("Relief", i, \.surface.relief); percent("Shine", i, \.surface.shine); percent("Fuzz", i, \.surface.fuzz); percent("Unevenness", i, \.surface.slub)
+        Text("Surface settings change only how the fabric looks, not how it drapes. Zoom in on the 3D view to see the texture.").font(.system(size: 10)).foregroundStyle(.secondary)
+        Divider()
         Button("Duplicate This Fabric") { model.edit { var n = f; n.name += " 2"; $0.fabrics.append(n) }; sel = model.doc.fabrics.count - 1 }.controlSize(.small)
     }
     private func bind<T>(_ i: Int, _ k: WritableKeyPath<Fabric, T>) -> Binding<T> { Binding(get: { model.doc.fabrics[i][keyPath: k] }, set: { v in model.editLive { $0.fabrics[i][keyPath: k] = v } }) }
+    private func percent(_ t: String, _ i: Int, _ k: WritableKeyPath<Fabric, Double>) -> some View {
+        NumberRow(title: t, unit: "", range: 0...100, step: 1, value: Binding(get: { model.doc.fabrics[i][keyPath: k] * 100 }, set: { v in model.editLive { $0.fabrics[i][keyPath: k] = v / 100 } }))
+    }
     private func log(_ t: String, _ i: Int, _ k: WritableKeyPath<Fabric, Double>, _ r: ClosedRange<Double>) -> some View {
         let w = r.upperBound - r.lowerBound
         return NumberRow(title: t, unit: "", range: 0...100, step: 1, value: Binding(get: { (log10(model.doc.fabrics[i][keyPath: k]) - r.lowerBound) / w * 100 }, set: { v in model.editLive { $0.fabrics[i][keyPath: k] = pow(10, r.lowerBound + v / 100 * w) } }))

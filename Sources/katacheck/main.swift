@@ -17,6 +17,21 @@ func savePNG(_ r: SceneRenderer, _ w: Int, _ h: Int, _ name: String) {
     try! NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out + "/" + name))
 }
 let R = SceneRenderer(device: MTLCreateSystemDefaultDevice()!)!
+// Fabric close-ups: the same T-shirt in every preset
+if CommandLine.arguments.contains("--fabrics") {
+    var doc = Templates.document(BodySpec.presets[0], shirt: true, skirt: false)
+    let body = Body(doc.body); R.setBody(body)
+    for (k, f) in Fabric.presets.enumerated() {
+        for i in doc.pieces.indices { doc.pieces[i].fabric = k }
+        let mesh = ClothMesh(doc, spacing: 1.2), S = ClothSolver(doc: doc, mesh: mesh, body: body, spacing: 1.2)
+        for _ in 0..<260 { S.step() }
+        R.setCloth(doc, mesh); R.updateCloth(S.positions(), strain: nil, closed: true)
+        R.camera = Camera(); R.camera.target = V3(0, 104, 0); R.camera.distance = 130; savePNG(R, 600, 600, "fabric_\(k)_far.png")
+        R.camera.target = V3(5, 112, 9); R.camera.distance = 24; savePNG(R, 600, 600, "fabric_\(k)_near.png")
+        print(f.name)
+    }
+    exit(0)
+}
 let quick = CommandLine.arguments.contains("--quick")
 
 for (bi, b) in BodySpec.presets.enumerated() where !quick || bi == 0 {
@@ -83,6 +98,11 @@ for (bi, b) in BodySpec.presets.enumerated() where !quick || bi == 0 {
         if bi == 0 && name == "both" {
             for (m, n) in [(Exporter.Mode.a4Tiles, "a4.pdf"), (.onePage, "full.pdf")] { try! Exporter.pdf(doc, mode: m).write(to: URL(fileURLWithPath: out + "/" + n)) }
             let re = try! JSONDecoder().decode(Document.self, from: JSONEncoder().encode(doc)); check(re == doc, "save and load round trip")
+            // A file written before fabrics had a surface
+            var old = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(doc)) as! [String: Any]
+            old["fabrics"] = (old["fabrics"] as! [[String: Any]]).map { f in var f = f; f["surface"] = nil; return f }
+            let back = try? JSONDecoder().decode(Document.self, from: JSONSerialization.data(withJSONObject: old))
+            check(back == doc, "files from before fabric surfaces still open")
             var d3 = doc; let sid = doc.pieces[0].points[2].id; let before = d3.seams.count
             d3.splitEdge(sid, t: 0.4)
             check(d3.seams.count == before + 4, "all four matching armhole seams are split together")
