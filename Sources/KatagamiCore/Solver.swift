@@ -33,6 +33,7 @@ public final class ClothSolver {
     public var gripTarget = V3.zero
     private var gripOffsets: [V3] = []
     private let thickness: Float = 0.35
+    private var held: [(Int, V3)] = []
 
     deinit { x.deallocate(); prev.deallocate(); v.deallocate(); w.deallocate() }
 
@@ -88,11 +89,23 @@ public final class ClothSolver {
         }
         var up = Array(0..<doc.pieces.count)
         func root(_ a: Int) -> Int { up[a] == a ? a : root(up[a]) }
-        for g in mesh.weld { for i in g { up[root(mesh.pieceOf[i])] = root(mesh.pieceOf[g[0]]) } }
+        if doc.sofa == nil { for g in mesh.weld { for i in g { up[root(mesh.pieceOf[i])] = root(mesh.pieceOf[g[0]]) } } }
+        // The parts of a sofa do not touch, so they are all sewn at once
+        if doc.sofa != nil { for i in up.indices { up[i] = 0 }; selfCollision = false }
         // The closer a garment starts to the body, the further inside it is
         func depth(_ r: Int) -> Double { doc.pieces.indices.filter { root($0) == r }.map { doc.pieces[$0].arrangement.dist }.max() ?? 0 }
         let order = Set(mesh.pieceOf.map(root)).sorted { (depth($0), -$0) < (depth($1), -$1) }
         let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, Int32($0)) })
+        for i in mesh.fixed {       // rest on the surface
+            var p = Self.arranged(doc: doc, mesh: mesh, body: body, only: i)
+            for _ in 0..<4 { let (d, g) = body.sample(p); if d < 50 { p += g / max(simd_length(g), 0.3) * (thickness - d) } }
+            held.append((i, p)); w[i] = 0
+        }
+        // Held points that are sewn together share one position
+        for g in Dictionary(grouping: held.indices.filter { weldID[held[$0].0] >= 0 }, by: { weldID[held[$0].0] }).values {
+            let c = g.reduce(V3.zero) { $0 + held[$1].1 } / Float(g.count)
+            for k in g { held[k].1 = c }
+        }
         garment = mesh.pieceOf.map { rank[root($0)]! }
         garments = Array(repeating: Garment(), count: order.count)
         for (g, m) in mesh.weld.enumerated() { let k = Int(garment[m[0]]); garments[k].maxGap = max(garments[k].maxGap, weldStart[g]) }
@@ -106,11 +119,19 @@ public final class ClothSolver {
     public static func arranged(doc: Document, mesh: ClothMesh, body: Body) -> [V3] {
         var out = [V3](repeating: .zero, count: mesh.uv.count)
         for (k, r) in mesh.range.enumerated() {
+            if let p = doc.pieces[k].arrangement.place { for i in r { out[i] = p.place(Float(mesh.uv[i].x), Float(mesh.uv[i].y)) }; continue }
             let b = doc.pieces[k].bounds
             let f = body.frame(doc.pieces[k].arrangement, width: b.max.x - b.min.x)
             for i in r { out[i] = f.place(Float(mesh.uv[i].x), Float(mesh.uv[i].y)) }
         }
         return out
+    }
+
+    private static func arranged(doc: Document, mesh: ClothMesh, body: Body, only i: Int) -> V3 {
+        let k = mesh.pieceOf[i], a = doc.pieces[k].arrangement, u = Float(mesh.uv[i].x), v = Float(mesh.uv[i].y)
+        if let p = a.place { return p.place(u, v) }
+        let b = doc.pieces[k].bounds
+        return body.frame(a, width: b.max.x - b.min.x).place(u, v)
     }
 
     /// Carries the current drape over to a new mesh after the pattern was edited
@@ -180,6 +201,7 @@ public final class ClothSolver {
         }
         collide()
         weld()
+        for (i, p) in held { x[i] = p }
         if waiting { for i in 0..<count where !garments[Int(garment[i])].started { x[i] = prev[i] } }
         let inv = 1 / h
         for i in 0..<count { v[i] = (x[i] - prev[i]) * inv }

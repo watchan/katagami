@@ -76,6 +76,9 @@ extension Document {
         let n = piece.points.count
         return (0..<n).filter { i in
             let e0 = piece.points[(i + n - 1) % n].id, e1 = piece.points[i].id
+            // A wide notch, such as the corner of a box, is cut out instead of folded
+            let a = piece.points[(i + n - 1) % n].p - piece.points[i].p, b = piece.points[(i + 1) % n].p - piece.points[i].p
+            guard simd_dot(a, b) > 0.5 * simd_length(a) * simd_length(b) else { return false }
             return seams.contains { ($0.a == e0 && $0.b == e1) || ($0.a == e1 && $0.b == e0) }
         }
     }
@@ -99,11 +102,11 @@ extension Document {
             let e = b - a, l = simd_length(e)
             return l > 1e-9 ? Vec2(e.y, -e.x) / l * orient : .zero
         }
-        var segs: [(Vec2, Vec2)] = []
+        var segs: [(Vec2, Vec2)] = [], wide: [Double] = []
         for r in runs {
             for j in 1..<r.pts.count where simd_distance(r.pts[j - 1], r.pts[j]) > 1e-6 {
                 let o = normal(r.pts[j - 1], r.pts[j]) * r.w
-                segs.append((r.pts[j - 1] + o, r.pts[j] + o))
+                segs.append((r.pts[j - 1] + o, r.pts[j] + o)); wide.append(r.w)
             }
         }
         var out: [Vec2] = []
@@ -112,7 +115,8 @@ extension Document {
             let d0 = s.1 - s.0, d1 = t.1 - t.0, den = cross2(d0, d1)
             if abs(den) < 0.02 * simd_length(d0) * simd_length(d1) { out.append(s.1); if simd_distance(s.1, t.0) > 1e-3 { out.append(t.0) }; continue }
             let x = s.0 + d0 * (cross2(t.0 - s.0, d1) / den)
-            if simd_distance(x, s.1) < 4 { out.append(x) } else { out.append(s.1); out.append(t.0) }
+            // Keep square corners even with a deep hem, but do not let sharp ones run away
+            if simd_distance(x, s.1) < max(4, 1.5 * max(wide[i], wide[(i + 1) % segs.count])) { out.append(x) } else { out.append(s.1); out.append(t.0) }
         }
         return out
     }
@@ -262,6 +266,7 @@ public struct ClothMesh {
     public var weld: [[Int]] = []           // vertices that are sewn into a single point
     public var contour: [[Int]] = []        // outline of each piece
     public var triRange: [Range<Int>] = []
+    public var fixed: [Int] = []            // vertices on edges that are held in place
 
     public init() {}
     public init(_ doc: Document, spacing h: Double) {
@@ -289,6 +294,7 @@ public struct ClothMesh {
             tri += T.tri.map { SIMD3(Int32(base + $0.0), Int32(base + $0.1), Int32(base + $0.2)) }
             triRange.append(t0..<tri.count)
         }
+        fixed = Set((doc.fixedEdges ?? []).flatMap { edgeVerts[$0] ?? [] }).sorted()
         var up = Array(uv.indices)
         func root(_ x: Int) -> Int { var x = x; while up[x] != x { up[x] = up[up[x]]; x = up[x] }; return x }
         for s in seams {

@@ -30,12 +30,13 @@ struct NumberRow: View {
 struct Inspector: View {
     @ObservedObject var model: AppModel
     @State private var tab = 0
+    @State private var sofa = SofaSpec()
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $tab) { Text("Pattern").tag(0); Text("Body").tag(1); Text("Fabric").tag(2) }.pickerStyle(.segmented).labelsHidden().padding(10)
+            Picker("", selection: $tab) { Text("Pattern").tag(0); Text(model.doc.sofa == nil ? "Body" : "Sofa").tag(1); Text("Fabric").tag(2) }.pickerStyle(.segmented).labelsHidden().padding(10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    switch tab { case 0: pattern; case 1: bodyTab; default: FabricTab(model: model) }
+                    switch tab { case 0: pattern; case 1: if model.doc.sofa == nil { bodyTab } else { sofaTab }; default: FabricTab(model: model) }
                 }.padding(.horizontal, 12).padding(.bottom, 16).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.frame(width: 290).background(Color(nsColor: .windowBackgroundColor))
@@ -120,6 +121,12 @@ struct Inspector: View {
             Button("Delete") { model.selection = .piece(p.id); model.deleteSelection() }
         }.controlSize(.small)
         Button("Duplicate") { var n: Int?; model.edit { n = $0.duplicate(p.id) }; if let n { model.selection = .piece(n) } }.controlSize(.small)
+        NumberRow(title: p.link == nil ? "Copies" : "Pairs", unit: "", range: 1...20, step: 1, value: Binding(get: { Double(p.copies ?? 1) }, set: { v in model.editLive { d in
+            for q in [p.id, p.link] { if let q, let k = d.pieceIndex(q) { d.pieces[k].copies = v < 1.5 ? nil : Int(v.rounded()) } }
+        } }))
+        if p.arrangement.place == nil { placement(p) }
+    }
+    @ViewBuilder private func placement(_ p: Piece) -> some View {
         Divider()
         head("Placement Before Draping")
         Text("Where the piece starts around the body. Garments with a larger Distance are worn on the outside.").font(.system(size: 10)).foregroundStyle(.secondary)
@@ -129,6 +136,30 @@ struct Inspector: View {
         NumberRow(title: "Distance", unit: "cm", range: 0...30, value: Binding(get: { p.arrangement.dist }, set: { v in piece(p.id, live: true) { $0.arrangement.dist = v } }))
         NumberRow(title: "Rotation", unit: "°", range: -180...180, step: 1, value: Binding(get: { p.arrangement.turn }, set: { v in piece(p.id, live: true) { $0.arrangement.turn = v } }))
         Button("Restart From Here (A)") { model.redress() }.controlSize(.small)
+    }
+
+    @ViewBuilder private var sofaTab: some View {
+        head("Sofa Measurements")
+        Group {
+            size("Total Width", \.width, 150...350); size("Depth", \.depth, 60...130); size("Chaise Depth", \.chaiseDepth, 90...220)
+            size("Arm Height", \.frameHeight, 35...110); size("Arm at Floor", \.frameBase, 5...40); size("Arm at Top", \.frameTop, 4...40); size("Inside Drop", \.innerDrop, 12...80)
+        }
+        Group {
+            size("Seat Height", \.seatHeight, 25...60); size("Seat Thickness", \.seatThickness, 5...35); size("Seat Width", \.seatWidth, 60...250); size("Floor Gap", \.floorGap, 0...20)
+            size("Pull-Out Width", \.pullWidth, 60...250); size("Pull-Out Depth", \.pullDepth, 30...120); size("Pull-Out Thick.", \.pullThickness, 4...35)
+        }
+        Group {
+            size("Small Cushion", \.smallCushion, 30...80); size("Large Cushion", \.largeCushion, 30...90); size("Flange", \.flange, 0...6); size("Ease", \.ease, 0...6)
+            Toggle("Chaise on the left", isOn: $sofa.chaiseOnLeft).font(.system(size: 11))
+        }
+        if let p = sofa.problem { Text(p).font(.system(size: 11)).foregroundStyle(.orange) }
+        Button("Draft Covers From These") { model.redraftSofa(sofa) }.disabled(sofa.problem != nil || sofa == model.doc.sofa)
+        Text("Drafting again replaces every piece, including changes made by hand. The parts are shown pulled apart; the pull-out mattress lies in front.").font(.system(size: 10)).foregroundStyle(.secondary)
+            .onAppear { sofa = model.doc.sofa ?? SofaSpec() }
+            .onChange(of: model.doc.sofa) { _, s in if let s { sofa = s } }
+    }
+    private func size(_ t: String, _ k: WritableKeyPath<SofaSpec, Double>, _ r: ClosedRange<Double>) -> some View {
+        NumberRow(title: t, unit: "cm", range: r, step: 0.5, value: Binding(get: { sofa[keyPath: k] }, set: { sofa[keyPath: k] = $0 }))
     }
 
     @ViewBuilder private var bodyTab: some View {

@@ -59,6 +59,7 @@ public final class Body {
     private var limbs: [(Cone, Float)] = []
     private var bustE: [(V3, V3)] = []
     private var headC = V3.zero, headR = V3.one
+    private var form: [FormPart] = []
 
     deinit { grid.deallocate() }
 
@@ -127,6 +128,24 @@ public final class Body {
                 rows[i].a *= g; rows[i].b *= g
             }
         }
+        fill()
+    }
+
+    /// What the document is fitted on: its sofa, or the body
+    public convenience init(for d: Document) {
+        if let s = d.sofa { self.init(sofa: s) } else { self.init(d.body) }
+    }
+    public init(sofa: SofaSpec, cell: Float = 1.4) {
+        let s = Templates.sofa(sofa)
+        spec = BodySpec.presets[0]; self.cell = cell; form = s.form; origin = s.lo
+        shoulderL = .zero; wristL = V3(0, -1, 0)
+        let e = (s.hi - s.lo) / cell
+        n = SIMD3(Int32(e.x) + 2, Int32(e.y) + 2, Int32(e.z) + 2)
+        grid = .allocate(capacity: Int(n.x) * Int(n.y) * Int(n.z))
+        fill()
+    }
+
+    private func fill() {
         let g = grid, nx = Int(n.x), ny = Int(n.y), nz = Int(n.z)
         // Sample coarsely every 4 cells and interpolate wherever the surface is far away
         let B = 4, bx = (nx - 1) / B + 2, by = (ny - 1) / B + 2, bz = (nz - 1) / B + 2
@@ -181,6 +200,7 @@ public final class Body {
         return out
     }
     private func field(_ p: V3) -> Float {
+        if !form.isEmpty { return form.reduce(Float.infinity) { min($0, $1.d(p)) } }
         var d = torso(p)
         for (c, k) in limbs { d = smin(d, c.d(p), k) }
         return smin(d, ellipsoid(p, headC, headR), 2)

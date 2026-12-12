@@ -87,8 +87,8 @@ final class SimController: @unchecked Sendable {
             var remesh = spd, newBody = false, newLook = false
             let old = doc
             if let nd {
-                if body == nil || nd.body != doc.body { publish { $0.building = true }; body = Body(nd.body); newBody = true }
-                remesh = remesh || nd.pieces != doc.pieces || nd.seams != doc.seams || solver == nil
+                if body == nil || (nd.sofa == nil && nd.body != doc.body) || nd.sofa != doc.sofa { publish { $0.building = true }; body = Body(for: nd); newBody = true }
+                remesh = remesh || nd.fixedEdges != doc.fixedEdges || nd.pieces != doc.pieces || nd.seams != doc.seams || solver == nil
                     || nd.fabrics.count != doc.fabrics.count || !zip(nd.fabrics, doc.fabrics).allSatisfy { $0.drapesLike($1) }
                 newLook = nd.fabrics != doc.fabrics
                 doc = nd
@@ -97,6 +97,7 @@ final class SimController: @unchecked Sendable {
             if doReset { dressed = false }
             if run { dressed = true }
             if remesh || doReset || newBody {
+                let sp = doc.sofa == nil ? sp : sp * 2.2        // a sofa has many times the area of a garment
                 let m = ClothMesh(doc, spacing: sp)
                 let start = dressed && solver != nil ? solver!.transfer(to: m, oldDoc: old, newDoc: doc) : nil
                 solver = ClothSolver(doc: doc, mesh: m, body: body, spacing: sp, initial: start)

@@ -11,7 +11,9 @@ struct SceneView: NSViewRepresentable {
     func makeNSView(context: Context) -> SceneCanvas { SceneCanvas(model) }
     func updateNSView(_ v: SceneCanvas, context: Context) {
         v.scene?.showBody = model.showBody
+        let sofa = model.doc.sofa.map { Float(max($0.width, $0.chaiseDepth * 1.3)) }
         let h = Float(model.doc.body.height)
+        if sofa != v.sofa { v.sofa = sofa; v.frameBody() }
         if h != v.height || model.fitRequest != v.fitSeen { v.fitSeen = model.fitRequest; v.height = h; v.frameBody() }
     }
 }
@@ -19,6 +21,7 @@ struct SceneView: NSViewRepresentable {
 final class SceneCanvas: MTKView, MTKViewDelegate {
     let model: AppModel
     let scene: SceneRenderer?
+    var sofa: Float?
     var height: Float = 0, fitSeen = 0
     private enum Drag { case none, orbit, pan, cloth(Float) }
     private var dragMode = Drag.none
@@ -29,10 +32,23 @@ final class SceneCanvas: MTKView, MTKViewDelegate {
         scene = d.flatMap { SceneRenderer(device: $0) }
         super.init(frame: .zero, device: d)
         colorPixelFormat = SceneRenderer.colorFormat; depthStencilPixelFormat = .depth32Float; sampleCount = SceneRenderer.samples
-        preferredFramesPerSecond = 60; delegate = self
+        isPaused = true; enableSetNeedsDisplay = false; delegate = self
     }
     required init(coder: NSCoder) { fatalError() }
-    func frameBody() { scene?.camera = Camera(); scene?.camera.target = V3(0, height * 0.52, 0); scene?.camera.distance = height * 2.1 }
+    func frameBody() {
+        scene?.sceneRadius = sofa ?? 125
+        if let w = sofa { scene?.camera = Camera(); scene?.camera.target = V3(0, 55, 0); scene?.camera.distance = w * 3.1; scene?.camera.pitch = 0.42; scene?.camera.yaw = 0.5; return }
+        scene?.camera = Camera(); scene?.camera.target = V3(0, height * 0.52, 0); scene?.camera.distance = height * 2.1
+    }
+    /// MTKView's own timer never starts if the window is still hidden when the view is added, as happens when a file is double-clicked
+    private var ticker: CADisplayLink?
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        ticker?.invalidate(); ticker = nil
+        guard window != nil else { return }
+        ticker = displayLink(target: self, selector: #selector(tick)); ticker?.add(to: .main, forMode: .common)
+    }
+    @objc private func tick() { draw() }
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
     func draw(in view: MTKView) {
         guard let scene, let p = currentRenderPassDescriptor, let d = currentDrawable else { return }

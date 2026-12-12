@@ -14,6 +14,7 @@ A macOS app for drafting sewing patterns in 2D, stitching them together, draping
 - **Fabric** — eight presets from jersey to leather, with adjustable drape and surface (weave, yarn size, relief, shine, fuzz)
 - **Body** — generated from height, bust, waist, hips and other measurements
 - **Templates** — a T-shirt and a skirt drafted for the body you enter
+- **Sofa covers** — enter the measurements of a corner sofa-bed and get fitted covers for the arms, backrest, seats and cushions, checked in 3D on the sofa itself
 - **Print** — full-scale PDF, tiled on A4 or as one large page, with seam allowances, notches, grainlines and fold lines
 
 Not there yet: bag and trouser templates, buttons and zippers, posing, internal cutouts, US Letter tiling.
@@ -65,6 +66,7 @@ Everything can be done with the mouse alone; the shortcuts are there to speed th
 | `KatagamiCore/Body` | Body built from measurements (a distance field shared by rendering and collision) |
 | `KatagamiCore/Solver` | Cloth simulation (XPBD, CPU). Garments are sewn from the inside out |
 | `KatagamiCore/Templates` | T-shirt and skirt templates |
+| `KatagamiCore/Sofa` | Sofa measurements, cover patterns and the 3D form they are fitted on |
 | `KatagamiCore/Exporter` | Full-scale PDF |
 | `KatagamiCore/Renderer` | Metal renderer |
 | `Katagami` | The app |

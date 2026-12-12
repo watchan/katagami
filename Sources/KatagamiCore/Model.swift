@@ -41,6 +41,7 @@ public struct Arrangement: Codable, Equatable {
     public var dy = 0.0      // vertical offset (cm)
     public var dist = 0.0    // extra distance from the body (cm)
     public var turn = 0.0    // rotation around the axis (degrees)
+    public var place: Placement?   // exact position; overrides everything above
     public init(_ slot: Slot, dx: Double = 0, dy: Double = 0, dist: Double = 0, turn: Double = 0) {
         self.slot = slot; self.dx = dx; self.dy = dy; self.dist = dist; self.turn = turn
     }
@@ -58,6 +59,8 @@ public struct Piece: Codable, Identifiable, Equatable {
     public var link: Int? = nil
     public var fabric = 0
     public var arrangement: Arrangement
+    /// How many to cut; nil means one
+    public var copies: Int? = nil
     public init(id: Int, name: String, points: [PatternPoint], board: Vec2 = .zero, symmetric: Bool = false,
                 link: Int? = nil, fabric: Int = 0, arrangement: Arrangement) {
         self.id = id; self.name = name; self.points = points; self.board = board
@@ -181,6 +184,10 @@ public struct Document: Codable, Equatable {
     public var seams: [Seam] = []
     public var fabrics: [Fabric] = Fabric.presets
     public var body = BodySpec.presets[0]
+    /// When set, the pieces are fitted on this sofa instead of a body
+    public var sofa: SofaSpec?
+    /// Edges held in place on the form, as with hook-and-loop tape
+    public var fixedEdges: [Int]?
     public init() {}
 
     public mutating func newID() -> Int { defer { nextID += 1 }; return nextID }

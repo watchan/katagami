@@ -143,7 +143,7 @@ public enum Exporter {
             }
             let hgt = b.max.y - b.min.y
             let fs = min(0.7, hgt * 0.18)
-            let wide = (b.max.x - b.min.x) * 0.9, note = p.link != nil ? "  —  Cut 2 (1 mirrored)" : (half ? "  —  Cut 1 on fold" : "  —  Cut 1")
+            let q = max(1, p.copies ?? 1), wide = (b.max.x - b.min.x) * 0.9, note = p.link != nil ? "  —  Cut \(2 * q) (\(q) mirrored)" : "  —  Cut \(q)" + (half ? " on fold" : "")
             let label = p.name + note, size = min(fs, wide / Double(label.count) / 0.85)
             text(ctx, label, Vec2(mid.x, mid.y - size * 0.3), size)
             if half {

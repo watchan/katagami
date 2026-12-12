@@ -131,6 +131,19 @@ enum Selection: Equatable { case none, piece(Int), edge(Int), point(Int) }
         }
     }
     func new(shirt: Bool, skirt: Bool) { if confirmDiscard() { load(Templates.document(doc.body, shirt: shirt, skirt: skirt)) } }
+    func newSofa(_ s: SofaSpec) {
+        if let p = s.problem { say(p); return }
+        if confirmDiscard() { load(Templates.sofa(s).document) }
+    }
+    /// Drafts the covers again from new measurements. Can be undone.
+    func redraftSofa(_ s: SofaSpec) {
+        if let p = s.problem { say(p); return }
+        selection = .none
+        edit { d in var n = Templates.sofa(s).document; n.fabrics = d.fabrics; let f = d.pieces.first?.fabric ?? 0; for i in n.pieces.indices { n.pieces[i].fabric = f }; n.body = d.body
+            if n.pieces.count == d.pieces.count { for i in n.pieces.indices { n.pieces[i].name = d.pieces[i].name } }     // keep renamed pieces
+            d = n }
+        redress(); fitRequest += 1
+    }
     func open() {
         guard confirmDiscard() else { return }
         let p = NSOpenPanel(); p.allowedContentTypes = [Self.type, .json]

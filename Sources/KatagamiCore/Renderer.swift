@@ -33,6 +33,8 @@ public final class SceneRenderer {
     public var camera = Camera()
     public var showStrain = false
     public var showBody = true
+    /// Area that receives shadows
+    public var sceneRadius: Float = 125
     private let queue: MTLCommandQueue
     private let main: MTLRenderPipelineState, shadow: MTLRenderPipelineState, line: MTLRenderPipelineState, floor: MTLRenderPipelineState
     private let depth: MTLDepthStencilState
@@ -268,7 +270,7 @@ public final class SceneRenderer {
         guard let cb = queue.makeCommandBuffer() else { return }
         // The sun partly follows the camera so the back view is not dark
         let sun = simd_normalize(camera.right * -0.45 + V3(0, 0.75, 0) - V3(camera.forward.x, 0, camera.forward.z) * 0.8)
-        let sr = simd_normalize(simd_cross(V3(0, 1, 0), sun)), su = simd_cross(sun, sr), c = V3(0, 85, 0), R: Float = 125
+        let sr = simd_normalize(simd_cross(V3(0, 1, 0), sun)), su = simd_cross(sun, sr), c = V3(0, 85, 0), R = sceneRadius
         let light = simd_float4x4(rows: [SIMD4(sr / R, -simd_dot(sr, c) / R), SIMD4(su / R, -simd_dot(su, c) / R), SIMD4(-sun / 500, 0.5 + simd_dot(sun, c) / 500), SIMD4(0, 0, 0, 1)])
         var u = Uni(vp: camera.viewProj(size.x / max(size.y, 1)), light: light, eye: SIMD4(camera.eye, 1), sun: SIMD4(sun, 0))
         func things(_ e: MTLRenderCommandEncoder) {

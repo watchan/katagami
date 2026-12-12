@@ -32,6 +32,59 @@ if CommandLine.arguments.contains("--fabrics") {
     }
     exit(0)
 }
+/// Fits the covers on the sofa and returns the solver once everything has settled
+func fitSofa(_ s: SofaSpec, spacing h: Double) -> (SofaDraft, ClothMesh, ClothSolver, Body, Int) {
+    let d = Templates.sofa(s), body = Body(for: d.document), mesh = ClothMesh(d.document, spacing: h)
+    let S = ClothSolver(doc: d.document, mesh: mesh, body: body, spacing: h); var f = 0
+    while S.seamClosure < 1 && f < 600 { S.step(); f += 1 }
+    for _ in 0..<240 { S.step() }
+    return (d, mesh, S, body, f)
+}
+func sofaCamera(_ s: SofaSpec, assembled: Bool) { R.camera = Camera(); R.sceneRadius = 230; R.camera.target = V3(0, assembled ? 38 : 58, 0); R.camera.distance = assembled ? 480 : 640; R.camera.pitch = 0.42; R.camera.yaw = 0.5 }
+// Sofa covers: katacheck <folder> --sofa [measurements.json]
+if let i = CommandLine.arguments.firstIndex(of: "--sofa") {
+    struct Input: Decodable { var names: [String: String]? }
+    var s = SofaSpec(), names: [String: String] = [:]
+    if CommandLine.arguments.count > i + 1 {
+        // Anything missing from the file keeps its default
+        let data = try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+        var base = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as! [String: Any]
+        for (k, v) in try! JSONSerialization.jsonObject(with: data) as! [String: Any] where k != "names" { precondition(base[k] != nil, "unknown measurement: \(k)"); base[k] = v }
+        s = try! JSONDecoder().decode(SofaSpec.self, from: JSONSerialization.data(withJSONObject: base))
+        names = try! JSONDecoder().decode(Input.self, from: data).names ?? [:]
+    }
+    if let p = s.problem { print(p); exit(1) }
+    let (d, mesh, S, body, f) = fitSofa(s, spacing: 3)
+    let x = S.positions(), st = S.strain().sorted()
+    print(String(format: "%d vertices, sewn in %d frames, gap %.3f, penetration %.2f, speed %.2f, strain 1%% %.3f median %.3f 99%% %.3f", mesh.uv.count, f, S.maxSeamGap(), S.maxPenetration(), S.meanSpeed(), st[st.count / 100], st[st.count / 2], st[st.count * 99 / 100]))
+    R.setBody(body); R.setCloth(d.document, mesh)
+    R.updateCloth(ClothSolver.arranged(doc: d.document, mesh: mesh, body: body), strain: nil, closed: false); sofaCamera(s, assembled: false); savePNG(R, 1500, 1000, "sofa_start.png")
+    R.updateCloth(x, strain: nil, closed: true); savePNG(R, 1500, 1000, "sofa_parts.png")
+    R.camera.yaw = 0.5 + .pi; savePNG(R, 1500, 1000, "sofa_parts_back.png"); R.camera.yaw = 0.5
+    R.updateCloth(x, strain: S.strain(), closed: true); savePNG(R, 1500, 1000, "sofa_strain.png")
+    let hidden = Set(d.document.pieces.indices.filter { d.document.pieces[$0].name.hasPrefix("Pull-Out") })
+    let together = x.indices.map { hidden.contains(mesh.pieceOf[$0]) ? V3(0, -500, 0) : x[$0] + d.assemble[mesh.pieceOf[$0]] }
+    R.showBody = false; R.updateCloth(together, strain: nil, closed: true); sofaCamera(s, assembled: true); savePNG(R, 1500, 1000, "sofa_assembled.png")
+    var doc = d.document
+    for k in doc.pieces.indices { for (a, b) in names.sorted(by: { $0.key.count > $1.key.count }) { doc.pieces[k].name = doc.pieces[k].name.replacingOccurrences(of: a, with: b) } }
+    let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try! enc.encode(doc).write(to: URL(fileURLWithPath: out + "/sofa.katagami"))
+    // Only the curved end panels need a printed pattern; the rest can be drawn on the fabric with a ruler
+    // All six have the same shape, so one is enough
+    var ends = doc; ends.pieces = Array(doc.pieces.filter { $0.link != nil }.prefix(2)); for i in ends.pieces.indices { ends.pieces[i].copies = 3 }
+    if let n = names[" End"] { ends.pieces[0].name = n.trimmingCharacters(in: .whitespaces) }
+    try! Exporter.pdf(ends, mode: .a4Tiles).write(to: URL(fileURLWithPath: out + "/sofa_ends_a4.pdf"))
+    try! Exporter.pdf(doc, mode: .onePage).write(to: URL(fileURLWithPath: out + "/sofa_full.pdf"))
+    let labels = doc.seamLabels()
+    let list: [[String: Any]] = doc.pieces.map { p in
+        func xy(_ q: [Vec2]) -> [[Double]] { q.map { [$0.x, $0.y] } }
+        return ["name": p.name, "copies": p.copies ?? 1, "linked": p.link ?? 0, "id": p.id, "cut": xy(doc.cutLine(of: p)), "stitch": xy(p.points.indices.flatMap { p.edge($0).flatten(24).dropLast() }),
+                "edges": p.points.indices.map { i in ["length": p.edge(i).length, "allowance": p.points[i].allowance, "a": [p.edge(i).a.x, p.edge(i).a.y], "b": [p.edge(i).d.x, p.edge(i).d.y],
+                    "seams": doc.seams.indices.filter { doc.seams[$0].a == p.points[i].id || doc.seams[$0].b == p.points[i].id }.map { Exporter.seamLabel(labels[$0]) }] as [String: Any] }]
+    }
+    try! JSONSerialization.data(withJSONObject: list, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: out + "/sofa_pieces.json"))
+    exit(0)
+}
 do {
     var d = Document(); d.pieces = []; d.seams = []
     let sq = [Vec2(0, 0), Vec2(20, 0), Vec2(20, 30), Vec2(0, 30)]
@@ -54,6 +107,44 @@ do {
           && Set(c.points.map(\.id)).isDisjoint(with: src.points.map(\.id)) && e.seams == before, "duplicate copies the shape but not the seams")
 }
 let quick = CommandLine.arguments.contains("--quick")
+
+do {
+    var right = SofaSpec(); right.chaiseOnLeft = false
+    var other = SofaSpec(); other.width = 260; other.frameBase = 18; other.frameTop = 14; other.frameHeight = 72; other.chaiseDepth = 165; other.seatThickness = 20; other.ease = 2
+    for (name, s) in [("sofa", SofaSpec()), ("sofa, chaise on the right", right), ("larger sofa", other)] {
+        let (d, mesh, S, body, _) = fitSofa(s, spacing: 4), doc = d.document, p = S.positions(), st = S.strain().sorted()
+        check(s.problem == nil && doc.seams.allSatisfy { abs(doc.edgeLength($0.a) - doc.edgeLength($0.b)) < 0.01 }, "\(name): sewn edges have equal lengths")
+        check(S.seamClosure >= 1 && S.maxSeamGap() < 0.01 && S.maxPenetration() < 0.5, "\(name): seams closed outside the form")
+        check(st[st.count * 99 / 100] < 0.03, String(format: "%@: nothing is tight (99th percentile %.1f%%)", name, st[st.count * 99 / 100] * 100))
+        // Every cover stays on its part and faces outwards
+        for (k, q) in doc.pieces.enumerated() {
+            let m = mesh.range[k].map { abs(body.sample(p[$0]).0) }.sorted()
+            let lim: Float = q.name.contains("Cushion") ? 4 : 3       // loose hems hang up to this far away
+            if m[m.count * 95 / 100] > lim { check(false, "\(name): \(q.name) sits \(m[m.count * 95 / 100]) cm off the form") }
+            var out: Float = 0
+            for t in mesh.tri[mesh.triRange[k]] { let a = p[Int(t.x)], b = p[Int(t.y)], c = p[Int(t.z)]; out += simd_dot(simd_cross(b - a, c - a), body.sample((a + b + c) / 3).1) }
+            if out <= 0 { check(false, "\(name): \(q.name) is inside out") }
+        }
+        // Cutting "on fold" only works when both halves have the same cutting line
+        for q in doc.pieces where q.symmetric && q.link == nil {
+            let c = doc.cutLine(of: q); let same = c.allSatisfy { v in c.contains { simd_distance($0, v * Vec2(-1, 1)) < 0.01 } }
+            if !same { check(false, "\(name): \(q.name) cannot be cut on the fold") }
+        }
+        let box = doc.cutLine(of: doc.pieces[0]), w = box.map(\.x).max()!, deep = box.map(\.y).min()!
+        check(box.contains { simd_distance($0, Vec2(w, deep)) < 0.01 }, "\(name): hems have square corners")
+        // Pieces do not overlap on the pattern board
+        func area(_ q: Piece) -> (Vec2, Vec2) { let c = doc.cutLine(of: q).map { $0 + q.board }; return (c.reduce(c[0]) { simd_min($0, $1) }, c.reduce(c[0]) { simd_max($0, $1) }) }
+        for i in doc.pieces.indices { for j in 0..<i {
+            let a = area(doc.pieces[i]), b = area(doc.pieces[j])
+            if a.0.x < b.1.x && b.0.x < a.1.x && a.0.y < b.1.y && b.0.y < a.1.y { check(false, "\(name): \(doc.pieces[i].name) overlaps \(doc.pieces[j].name) on the board") }
+        } }
+        // Loose edges are turned under, sewn edges get a plain seam allowance
+        let sewn = Set(doc.seams.flatMap { [$0.a, $0.b] })
+        check(doc.pieces.allSatisfy { $0.points.allSatisfy { sewn.contains($0.id) == ($0.allowance < 5) } || $0.name.contains("Front") || $0.name.contains("Side") }, "\(name): loose edges have a hem, sewn edges do not")
+        let re = try! JSONDecoder().decode(Document.self, from: JSONEncoder().encode(doc)); check(re == doc, "\(name): save and load round trip")
+    }
+    var bad = SofaSpec(); bad.seatWidth = 200; check(bad.problem != nil, "impossible sofa measurements are reported")
+}
 
 for (bi, b) in BodySpec.presets.enumerated() where !quick || bi == 0 {
     let t0 = Date(); let body = Body(b)

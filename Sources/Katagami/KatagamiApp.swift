@@ -21,6 +21,7 @@ extension AppModel { func redress() { running = false; sim.reset() } }
                     Button("T-Shirt") { model.new(shirt: true, skirt: false) }.keyboardShortcut("n")
                     Button("Skirt") { model.new(shirt: false, skirt: true) }
                     Button("T-Shirt and Skirt") { model.new(shirt: true, skirt: true) }
+                    Button("Corner Sofa-Bed Covers") { model.newSofa(SofaSpec()) }
                     Button("Blank") { model.new(shirt: false, skirt: false) }
                 }
                 Button("Open…") { model.open() }.keyboardShortcut("o")
@@ -104,7 +105,7 @@ struct ContentView: View {
                         Button { model.running.toggle() } label: { Label(model.running ? "Pause" : "Drape", systemImage: model.running ? "pause.fill" : "play.fill") }.buttonStyle(.borderedProminent).help("Space")
                         Button("Reset") { model.redress() }.help("A: return to the position before sewing")
                         Toggle("Strain", isOn: $model.showStrain).toggleStyle(.button).help("S: color the fabric by how much it is stretched")
-                        Toggle("Body", isOn: $model.showBody).toggleStyle(.button).help("D")
+                        Toggle(model.doc.sofa == nil ? "Body" : "Sofa", isOn: $model.showBody).toggleStyle(.button).help("D")
                         Spacer(minLength: 0)
                         Picker("Detail", selection: $model.spacing) { Text("Low").tag(2.0); Text("Medium").tag(1.4); Text("High").tag(1.0) }.fixedSize()
                     }.controlSize(.small).padding(8)
@@ -128,8 +129,8 @@ struct ContentView: View {
     }
     private var statusText: String {
         let s = model.status
-        if s.building { return "Building the body…" }
+        if s.building { return "Building the form…" }
         if model.running { return s.seam < 1 ? "Sewing \(Int(s.seam * 100))%" : "Left-drag: pull the fabric, or orbit from the background. Right-drag: orbit. Middle-drag or Shift-drag: pan. Wheel: zoom." }
-        return s.dressed ? "Paused. Pattern edits still update the garment." : "Press Drape (Space) to sew the pieces together on the body. Drag: orbit. Middle-drag: pan. Wheel: zoom."
+        return s.dressed ? "Paused. Pattern edits still update the garment." : "Press Drape (Space) to sew the pieces together. Drag: orbit. Middle-drag: pan. Wheel: zoom."
     }
 }
