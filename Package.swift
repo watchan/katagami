@@ -1,4 +1,5 @@
 // swift-tools-version:5.10
+// SPDX-License-Identifier: GPL-3.0-or-later
 import PackageDescription
 let fast: [SwiftSetting] = [.unsafeFlags(["-Ounchecked"], .when(configuration: .release))]
 let package = Package(
