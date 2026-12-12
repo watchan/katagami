@@ -54,6 +54,21 @@ for (bi, b) in BodySpec.presets.enumerated() where !quick || bi == 0 {
         R.camera.yaw = 0.45
         if bi == 0 && name == "tshirt" {
             R.updateCloth(p, strain: S.strain(), closed: true); savePNG(R, 700, 900, "strain.png")
+            // 布をつかんで前へ引き、離す
+            let i = p.indices.filter { mesh.pieceOf[$0] == 0 }.min { simd_distance(p[$0], V3(0, 85, 14)) < simd_distance(p[$1], V3(0, 85, 14)) }!
+            S.grab(i, at: p[i]); S.gripTarget = p[i] + V3(0, 0, 20)
+            for _ in 0..<60 { S.step() }
+            let pulled = S.positions()[i].z - p[i].z
+            S.release(); for _ in 0..<150 { S.step() }
+            check(pulled > 8 && abs(S.positions()[i].z - p[i].z) < 5, String(format: "布を引くと %.1fcm 動き、離すと戻る (残り %.1fcm)", pulled, S.positions()[i].z - p[i].z))
+            // 着たまま体型を変える
+            var fat = doc; fat.body.waist = 88; fat.body.bust = 98; fat.body.hip = 104
+            let fb = Body(fat.body), SF = ClothSolver(doc: fat, mesh: mesh, body: fb, spacing: h, initial: S.transfer(to: mesh, oldDoc: doc, newDoc: fat))
+            for _ in 0..<200 { SF.step() }
+            check(SF.seamClosure >= 1 && SF.maxPenetration() < 0.5 && SF.positions().map(\.y).min()! > 50, "着たまま体型を大きくしても体の外にある")
+            let s0 = S.strain().sorted(), s1 = SF.strain().sorted()
+            check(s1[s1.count / 2] > s0[s0.count / 2], String(format: "きつくなると伸び表示が増える (中央値 %.1f%% → %.1f%%)", s0[s0.count / 2] * 100, s1[s1.count / 2] * 100))
+            R.setBody(fb); R.updateCloth(SF.positions(), strain: SF.strain(), closed: true); savePNG(R, 700, 900, "fat.png"); R.setBody(body)
             // 着たまま丈を伸ばす
             var d2 = doc
             for i in [0, 1] { d2.pieces[0].points[i].p.y -= 15; d2.pieces[1].points[i].p.y -= 15 }

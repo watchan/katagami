@@ -125,9 +125,28 @@ public final class Body {
             }
         }
         let g = grid, nx = Int(n.x), ny = Int(n.y), nz = Int(n.z)
-        DispatchQueue.concurrentPerform(iterations: nz) { z in
-            for y in 0..<ny { for x in 0..<nx {
-                g[(z * ny + y) * nx + x] = self.field(self.origin + V3(Float(x), Float(y), Float(z)) * cell)
+        // 4 マスごとに粗く求め、表面から遠いところは補間で済ませる
+        let B = 4, bx = (nx - 1) / B + 2, by = (ny - 1) / B + 2, bz = (nz - 1) / B + 2
+        let coarse = UnsafeMutablePointer<Float>.allocate(capacity: bx * by * bz)
+        defer { coarse.deallocate() }
+        DispatchQueue.concurrentPerform(iterations: bz) { z in
+            for y in 0..<by { for x in 0..<bx { coarse[(z * by + y) * bx + x] = self.field(self.origin + V3(Float(x), Float(y), Float(z)) * (cell * Float(B))) } }
+        }
+        let far = cell * Float(B) * 2.2
+        DispatchQueue.concurrentPerform(iterations: bz - 1) { kz in
+            for ky in 0..<by - 1 { for kx in 0..<bx - 1 {
+                let i = (kz * by + ky) * bx + kx, q = bx * by
+                let c = [coarse[i], coarse[i + 1], coarse[i + bx], coarse[i + bx + 1], coarse[i + q], coarse[i + q + 1], coarse[i + q + bx], coarse[i + q + bx + 1]]
+                let skip = c.allSatisfy { $0 > far } || c.allSatisfy { $0 < -far }
+                for z in kz * B..<min(nz, kz * B + B) { for y in ky * B..<min(ny, ky * B + B) { for x in kx * B..<min(nx, kx * B + B) {
+                    if skip {
+                        let f = V3(Float(x - kx * B), Float(y - ky * B), Float(z - kz * B)) / Float(B)
+                        func l(_ a: Float, _ b: Float, _ t: Float) -> Float { a + (b - a) * t }
+                        g[(z * ny + y) * nx + x] = l(l(l(c[0], c[1], f.x), l(c[2], c[3], f.x), f.y), l(l(c[4], c[5], f.x), l(c[6], c[7], f.x), f.y), f.z)
+                    } else {
+                        g[(z * ny + y) * nx + x] = self.field(self.origin + V3(Float(x), Float(y), Float(z)) * cell)
+                    }
+                } } }
             } }
         }
         surfaceNets()

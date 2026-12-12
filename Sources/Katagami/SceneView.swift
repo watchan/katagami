@@ -1,0 +1,73 @@
+import SwiftUI
+import MetalKit
+import KatagamiCore
+import simd
+
+struct SceneView: NSViewRepresentable {
+    @ObservedObject var model: AppModel
+    func makeNSView(context: Context) -> SceneCanvas { SceneCanvas(model) }
+    func updateNSView(_ v: SceneCanvas, context: Context) {
+        v.scene?.showBody = model.showBody
+        let h = Float(model.doc.body.height)
+        if h != v.height { v.height = h; v.frameBody() }
+    }
+}
+
+final class SceneCanvas: MTKView, MTKViewDelegate {
+    let model: AppModel
+    let scene: SceneRenderer?
+    var height: Float = 0
+    private enum Drag { case none, orbit, pan, cloth(Float) }
+    private var dragMode = Drag.none
+
+    init(_ m: AppModel) {
+        model = m
+        let d = MTLCreateSystemDefaultDevice()
+        scene = d.flatMap { SceneRenderer(device: $0) }
+        super.init(frame: .zero, device: d)
+        colorPixelFormat = SceneRenderer.colorFormat; depthStencilPixelFormat = .depth32Float; sampleCount = SceneRenderer.samples
+        preferredFramesPerSecond = 60; delegate = self
+    }
+    required init(coder: NSCoder) { fatalError() }
+    func frameBody() { scene?.camera.target = V3(0, height * 0.52, 0); scene?.camera.distance = height * 2.1 }
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func draw(in view: MTKView) {
+        guard let scene, let p = currentRenderPassDescriptor, let d = currentDrawable else { return }
+        model.sim.sync(scene)
+        scene.draw(p, size: SIMD2(Float(drawableSize.width), Float(drawableSize.height)), present: d)
+    }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func ray(_ e: NSEvent) -> V3 {
+        let p = convert(e.locationInWindow, from: nil)
+        return scene!.camera.ray(SIMD2(Float(p.x / bounds.width) * 2 - 1, Float(p.y / bounds.height) * 2 - 1), aspect: Float(bounds.width / max(bounds.height, 1)))
+    }
+    override func mouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard let scene else { return }
+        if e.modifierFlags.contains(.shift) { dragMode = .pan; return }
+        let o = scene.camera.eye, d = ray(e)
+        if model.running, !e.modifierFlags.contains(.option), let h = model.sim.pick(origin: o, dir: d) {
+            model.sim.beginGrab(h.vertex, h.point)
+            dragMode = .cloth(simd_dot(h.point - o, scene.camera.forward))
+        } else { dragMode = .orbit }
+    }
+    override func mouseDragged(with e: NSEvent) {
+        guard let scene else { return }
+        let dx = Float(e.deltaX), dy = Float(e.deltaY)
+        switch dragMode {
+        case .orbit: scene.camera.yaw -= dx * 0.008; scene.camera.pitch = min(1.4, max(-0.5, scene.camera.pitch + dy * 0.008))
+        case .pan: let s = scene.camera.distance * 0.0007; scene.camera.target += (scene.camera.up * dy - scene.camera.right * dx) * s
+        case .cloth(let z): let d = ray(e); model.sim.moveGrab(scene.camera.eye + d * (z / simd_dot(d, scene.camera.forward)))
+        case .none: break
+        }
+    }
+    override func mouseUp(with e: NSEvent) { if case .cloth = dragMode { model.sim.endGrab() }; dragMode = .none }
+    override func rightMouseDown(with e: NSEvent) { dragMode = .orbit }
+    override func rightMouseDragged(with e: NSEvent) { mouseDragged(with: e) }
+    override func rightMouseUp(with e: NSEvent) { dragMode = .none }
+    override func scrollWheel(with e: NSEvent) { zoom(exp(Float(-e.scrollingDeltaY) * (e.hasPreciseScrollingDeltas ? 0.005 : 0.05))) }
+    override func magnify(with e: NSEvent) { zoom(1 / (1 + Float(e.magnification))) }
+    private func zoom(_ f: Float) { guard let s = scene else { return }; s.camera.distance = min(900, max(30, s.camera.distance * f)) }
+}
