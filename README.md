@@ -46,7 +46,14 @@ open dist/Katagami.app
 | `T` | Pen | `F` | Fit both views |
 | `G` | Rectangle | `X` | Delete |
 
-In the 3D view, drag to orbit (while the simulation is running, dragging the fabric pulls it), Shift-drag to pan, and scroll to zoom in on the fabric under the pointer.
+| Mouse | Pattern | 3D view |
+|---|---|---|
+| Left-drag | Move points and pieces; pan from empty space | Orbit; pulls the fabric while draping |
+| Right-drag | Pan | Orbit |
+| Middle-drag | Pan | Pan |
+| Wheel | Zoom | Zoom in on the fabric under the pointer |
+
+Everything can be done with the mouse alone; the shortcuts are there to speed things up.
 
 ## Development
 

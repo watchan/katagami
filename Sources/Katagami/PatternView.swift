@@ -21,6 +21,8 @@ final class PatternCanvas: NSView {
     private var hover: Vec2?, fitPending = false, autoFit = true
     private enum Drag { case none, pan(Vec2, Vec2), point(Int, Vec2, Vec2), handle(Int, Bool), piece(Int, Vec2, Vec2), rect(Vec2, Vec2) }
     private var drag = Drag.none
+    /// Where the button went down, until the pointer has clearly moved. Keeps a click from nudging things.
+    private var pressed: NSPoint?
 
     init(_ m: AppModel) { model = m; super.init(frame: .zero); wantsLayer = true; layer?.masksToBounds = true }
     required init?(coder: NSCoder) { fatalError() }
@@ -82,6 +84,7 @@ final class PatternCanvas: NSView {
     // MARK: Interaction
     override func mouseDown(with e: NSEvent) {
         window?.makeFirstResponder(self)
+        pressed = e.locationInWindow
         let q = W(e)
         switch model.tool {
         case .select:
@@ -132,6 +135,10 @@ final class PatternCanvas: NSView {
     private func startPan(_ e: NSEvent) { let p = e.locationInWindow; drag = .pan(Vec2(p.x, p.y), offset); autoFit = false }
     override func mouseDragged(with e: NSEvent) {
         let q = W(e)
+        if let p = pressed {
+            if hypot(e.locationInWindow.x - p.x, e.locationInWindow.y - p.y) < 3 { return }
+            pressed = nil
+        }
         switch drag {
         case .pan(let s, let o): offset = o + Vec2(e.locationInWindow.x, e.locationInWindow.y) - s
         case .point(let i, let s, let o): model.editLive { $0.movePoint(i, to: self.snap(o + q - s, e, o)) }
@@ -147,15 +154,19 @@ final class PatternCanvas: NSView {
     }
     override func mouseUp(with e: NSEvent) {
         if case .rect(let a, let b) = drag { add([a, Vec2(b.x, a.y), b, Vec2(a.x, b.y)]) }
-        drag = .none; model.endGroup(); needsDisplay = true
+        drag = .none; pressed = nil; model.endGroup(); needsDisplay = true
     }
     override func rightMouseDown(with e: NSEvent) { startPan(e) }
     override func rightMouseDragged(with e: NSEvent) { mouseDragged(with: e) }
     override func rightMouseUp(with e: NSEvent) { drag = .none }
+    override func otherMouseDown(with e: NSEvent) { startPan(e) }
+    override func otherMouseDragged(with e: NSEvent) { mouseDragged(with: e) }
+    override func otherMouseUp(with e: NSEvent) { drag = .none }
     override func mouseMoved(with e: NSEvent) { hover = W(e); needsDisplay = true }
     override func mouseExited(with e: NSEvent) { hover = nil; needsDisplay = true }
     override func scrollWheel(with e: NSEvent) {
-        if e.hasPreciseScrollingDeltas && !e.modifierFlags.contains(.command) { autoFit = false; offset += Vec2(e.scrollingDeltaX, -e.scrollingDeltaY); needsDisplay = true }
+        // Trackpad gestures have a phase and pan; a mouse wheel zooms, even one with smooth scrolling
+        if (e.phase != [] || e.momentumPhase != []) && !e.modifierFlags.contains(.command) { autoFit = false; offset += Vec2(e.scrollingDeltaX, -e.scrollingDeltaY); needsDisplay = true }
         else { zoom(exp(e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 0.01 : 0.08)), e) }
     }
     override func magnify(with e: NSEvent) { zoom(1 + e.magnification, e) }

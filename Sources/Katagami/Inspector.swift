@@ -17,7 +17,7 @@ struct NumberRow: View {
             Text(title).frame(width: 76, alignment: .leading)
             Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { value = ($0 / step).rounded() * step }), in: range).controlSize(.small)
             TextField("", text: $text).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 54).focused($focus)
-                .onSubmit { apply() }
+                .onSubmit { apply(); NSApp.keyWindow?.makeFirstResponder(nil) }     // hand the keyboard back to the shortcuts
                 .onChange(of: focus) { _, f in if !f { apply() } }
                 .onChange(of: value, initial: true) { _, _ in if !focus { show() } }
             Text(unit).foregroundStyle(.secondary).frame(width: 30, alignment: .leading)

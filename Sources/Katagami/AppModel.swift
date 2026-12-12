@@ -14,7 +14,7 @@ enum Tool: String, CaseIterable, Identifiable {
     var icon: String { ["select": "cursorarrow", "addPoint": "plus.circle", "curve": "point.topleft.down.to.point.bottomright.curvepath", "sew": "link", "pen": "pencil.line", "rect": "rectangle"][rawValue]! }
     var hint: String {
         switch self {
-        case .select: "Click to select a point, edge or piece; drag to move. Hold Shift to lock to horizontal or vertical. Drag empty space to pan."
+        case .select: "Click to select a point, edge or piece; drag to move. Shift locks the direction. Drag empty space to pan, wheel to zoom."
         case .addPoint: "Click an edge to add a point. Edges sewn to it are split at the same ratio."
         case .curve: "Click an edge to switch between curve and line. Adjust the curve by dragging its round handles with the Select tool."
         case .sew: "Click two edges to sew them together. The ends nearest to your clicks are matched."

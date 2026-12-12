@@ -54,6 +54,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, NSApp.modalWindow == nil,
               !(NSApp.keyWindow?.firstResponder is NSTextView), !(NSApp.keyWindow is NSPanel) else { return false }
         let m = AppModel.shared
+        if e.isARepeat { return true }
         // Match key positions, not characters, so shortcuts work with any input method
         switch e.keyCode {
         case 12: m.tool = .select
@@ -91,12 +92,13 @@ struct ContentView: View {
                             }.buttonStyle(.plain).help(t.hint)
                         }
                         Spacer(minLength: 0)
+                        Button("Fit") { model.fitRequest += 1 }.controlSize(.small).fixedSize().help("F: show everything in both views")
                         Toggle("Allowance", isOn: $model.showAllowance).toggleStyle(.checkbox).font(.system(size: 11)).fixedSize()
                     }.padding(8)
                     PatternView(model: model)
                     Text(model.message ?? model.tool.hint).font(.system(size: 11)).foregroundStyle(model.message == nil ? .secondary : .primary).lineLimit(2)
                         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).padding(.horizontal, 10)
-                }.frame(minWidth: 560, idealWidth: 640)
+                }.frame(minWidth: 590, idealWidth: 640)
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
                         Button { model.running.toggle() } label: { Label(model.running ? "Pause" : "Drape", systemImage: model.running ? "pause.fill" : "play.fill") }.buttonStyle(.borderedProminent).help("Space")
@@ -127,7 +129,7 @@ struct ContentView: View {
     private var statusText: String {
         let s = model.status
         if s.building { return "Building the body…" }
-        if model.running { return s.seam < 1 ? "Sewing \(Int(s.seam * 100))%" : "Drag the fabric to pull it. Drag the background to orbit (Option-drag to orbit from anywhere). Shift-drag to pan." }
-        return s.dressed ? "Paused. Pattern edits still update the garment." : "Press Drape (Space) to sew the pieces together on the body."
+        if model.running { return s.seam < 1 ? "Sewing \(Int(s.seam * 100))%" : "Left-drag: pull the fabric, or orbit from the background. Right-drag: orbit. Middle-drag or Shift-drag: pan. Wheel: zoom." }
+        return s.dressed ? "Paused. Pattern edits still update the garment." : "Press Drape (Space) to sew the pieces together on the body. Drag: orbit. Middle-drag: pan. Wheel: zoom."
     }
 }

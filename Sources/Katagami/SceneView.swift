@@ -70,6 +70,9 @@ final class SceneCanvas: MTKView, MTKViewDelegate {
     override func rightMouseDown(with e: NSEvent) { dragMode = .orbit }
     override func rightMouseDragged(with e: NSEvent) { mouseDragged(with: e) }
     override func rightMouseUp(with e: NSEvent) { dragMode = .none }
+    override func otherMouseDown(with e: NSEvent) { dragMode = .pan }
+    override func otherMouseDragged(with e: NSEvent) { mouseDragged(with: e) }
+    override func otherMouseUp(with e: NSEvent) { dragMode = .none }
     override func scrollWheel(with e: NSEvent) { zoom(exp(Float(-e.scrollingDeltaY) * (e.hasPreciseScrollingDeltas ? 0.005 : 0.05)), e) }
     override func magnify(with e: NSEvent) { zoom(1 / (1 + Float(e.magnification)), e) }
     /// Zooms about the fabric under the pointer, so you can move right up to it

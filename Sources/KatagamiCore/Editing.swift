@@ -125,6 +125,8 @@ extension Document {
         var lo = q[0], hi = q[0]; for p in q { lo = simd_min(lo, p); hi = simd_max(hi, p) }
         let o = Vec2((lo.x + hi.x) / 2, hi.y)
         let ccw = signedArea(q) >= 0 ? q : q.reversed()
-        return addPiece(name: name, ccw.map { ($0 - o, .zero, .zero) }, board: o, arrangement: Arrangement(.front, dist: 4))
+        // Start on the back if something already covers the front, so pieces don't land on top of each other
+        let slot: Slot = pieces.contains { $0.arrangement.slot == .front } && !pieces.contains { $0.arrangement.slot == .back } ? .back : .front
+        return addPiece(name: name, ccw.map { ($0 - o, .zero, .zero) }, board: o, arrangement: Arrangement(slot, dist: 4))
     }
 }

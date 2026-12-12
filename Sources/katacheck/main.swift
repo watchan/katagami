@@ -32,6 +32,12 @@ if CommandLine.arguments.contains("--fabrics") {
     }
     exit(0)
 }
+do {
+    var d = Document(); d.pieces = []; d.seams = []
+    let sq = [Vec2(0, 0), Vec2(20, 0), Vec2(20, 30), Vec2(0, 30)]
+    _ = d.addPolygon(sq, name: "A"); _ = d.addPolygon(sq, name: "B")
+    check(d.pieces.map(\.arrangement.slot) == [.front, .back], "second drawn piece starts on the back")
+}
 let quick = CommandLine.arguments.contains("--quick")
 
 for (bi, b) in BodySpec.presets.enumerated() where !quick || bi == 0 {
