@@ -63,7 +63,11 @@ public final class Body {
 
     deinit { grid.deallocate() }
 
-    public init(_ s: BodySpec, cell: Float = 0.8) {
+    public convenience init(_ s: BodySpec) {
+        self.init(mannequin: s, cell: s.child == true ? 0.6 : 0.8, smooth: s.child == true)
+    }
+    /// `smooth` leaves out the joints and stands with the feet apart
+    public init(mannequin s: BodySpec, cell: Float = 0.8, smooth: Bool = false) {
         spec = s
         self.cell = cell
         let nb = Float(s.neckBaseY), sy = Float(s.shoulderY), k = Float(s.bust / 83)
@@ -106,15 +110,15 @@ public final class Body {
         let elbow = shoulderL + (wristL - shoulderL) * 0.55 + V3(0, 0, -0.8)
         let wr = wristL + V3(0, 0, 1.5), tip = wr + dir * (17 * k) + V3(0, 0, 1.5)
         let hipJ = V3(Float(s.hip) * 0.094, Float(s.crotchY) + 5 * k, -0.6), thighR = Float(s.hip) * 0.088
-        let knee = V3(Float(s.hip) * 0.098, Float(s.kneeY), 0.2), ankle = V3(Float(s.hip) * 0.10, Float(NB) * 0.06, -1.5)
+        let knee = V3(Float(s.hip) * (smooth ? 0.18 : 0.098), Float(s.kneeY), 0.2), ankle = V3(Float(s.hip) * (smooth ? 0.26 : 0.10), Float(NB) * 0.06, -1.5)
         for m in [V3(1, 1, 1), V3(-1, 1, 1)] {
             limbs.append((Cone(V3(nr * 0.55, nb - 2.5 * k, -1.4) * m, shoulderL * m, 3.6 * k, 4.6 * k), 4))
             limbs.append((Cone(shoulderL * m, elbow * m, 4.6 * k, 3.7 * k), 2.5))
-            limbs.append((Cone(elbow * m, wr * m, 3.8 * k, 2.5 * k), 1.5))
-            limbs.append((Cone(wr * m, tip * m, 3.0 * k, 1.6 * k), 2))
+            limbs.append((Cone(elbow * m, wr * m, (smooth ? 3.7 : 3.8) * k, 2.5 * k), smooth ? 0.4 : 1.5))
+            limbs.append((Cone(wr * m, tip * m, (smooth ? 2.5 : 3.0) * k, 1.6 * k), smooth ? 0.4 : 2))
             limbs.append((Cone(hipJ * m, knee * m, thighR, thighR * 0.66), 3))
-            limbs.append((Cone(knee * m, (knee + (ankle - knee) * 0.35 + V3(0, 0, -1.2)) * m, thighR * 0.64, thighR * 0.66), 2))
-            limbs.append((Cone((knee + (ankle - knee) * 0.35 + V3(0, 0, -1.2)) * m, ankle * m, thighR * 0.66, thighR * 0.42), 2))
+            limbs.append((Cone(knee * m, (knee + (ankle - knee) * 0.35 + V3(0, 0, -1.2)) * m, thighR * (smooth ? 0.66 : 0.64), thighR * (smooth ? 0.62 : 0.66)), smooth ? 0.4 : 2))
+            limbs.append((Cone((knee + (ankle - knee) * 0.35 + V3(0, 0, -1.2)) * m, ankle * m, thighR * (smooth ? 0.62 : 0.66), thighR * 0.42), smooth ? 0.4 : 2))
             let foot = H * 0.085
             limbs.append((Cone(V3(ankle.x, 3.4 * k, -1.5) * m, V3(ankle.x + 1.5, 2.3 * k, foot) * m, 3.4 * k, 2.3 * k), 2))
         }
@@ -134,6 +138,13 @@ public final class Body {
     /// What the document is fitted on: its sofa, or the body
     public convenience init(for d: Document) {
         if let s = d.sofa { self.init(sofa: s) } else { self.init(d.body) }
+    }
+    /// A flat table at height 0
+    init(table lo: V3, _ hi: V3) {
+        spec = BodySpec.presets[0]; cell = 1; origin = lo; shoulderL = .zero; wristL = V3(0, -1, 0)
+        let e = hi - lo; n = SIMD3(Int32(e.x) + 2, Int32(e.y) + 2, Int32(e.z) + 2)
+        let nx = Int(n.x), ny = Int(n.y), nz = Int(n.z); grid = .allocate(capacity: nx * ny * nz)
+        for z in 0..<nz { for y in 0..<ny { for x in 0..<nx { grid[(z * ny + y) * nx + x] = lo.y + Float(y) } } }
     }
     public init(sofa: SofaSpec, cell: Float = 1.4) {
         let s = Templates.sofa(sofa)
@@ -229,7 +240,7 @@ public final class Body {
         return L
     }
     public func measuredGirths() -> (bust: Double, waist: Double, hip: Double) {
-        (Double(torsoGirth(Float(spec.bustY))), Double(torsoGirth(Float(spec.waistY))), Double(torsoGirth(Float(spec.hipY))))
+        return (Double(torsoGirth(Float(spec.bustY))), Double(torsoGirth(Float(spec.waistY))), Double(torsoGirth(Float(spec.hipY))))
     }
 
     /// Distance and gradient
@@ -285,7 +296,7 @@ public final class Body {
 
     /// Surface a piece is placed on. `width` is the piece width, used when wrapping it into a tube.
     public func frame(_ a: Arrangement, width: Double) -> SlotFrame {
-        let s = spec, k = Float(s.bust / 83), off = Float(a.dist)
+        let s = spec, k = Float(s.bust / 83), off = Float(a.dist) + 3 * Float(max((a.layer ?? 1) - 1, 0))       // outer layers start further out
         let X = V3(1, 0, 0), Y = V3(0, 1, 0), Z = V3(0, 0, 1)
         func tube(_ c: V3, _ y: V3, _ nrm: V3, _ minR: Float) -> SlotFrame {
             let R = max(Float(width) / (2 * .pi) * 1.03, minR) + off
@@ -317,6 +328,7 @@ public final class Body {
             let m = simd_quatf(angle: t, axis: f.y)
             f.n = m.act(f.n); f.x = m.act(f.x); f.origin = c + f.n * f.radius
         }
+        if let s = a.shift { f.origin += s }
         return f
     }
 }

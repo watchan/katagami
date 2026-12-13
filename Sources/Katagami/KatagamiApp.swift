@@ -21,6 +21,7 @@ extension AppModel { func redress() { running = false; sim.reset() } }
                     Button("T-Shirt") { model.new(shirt: true, skirt: false) }.keyboardShortcut("n")
                     Button("Skirt") { model.new(shirt: false, skirt: true) }
                     Button("T-Shirt and Skirt") { model.new(shirt: true, skirt: true) }
+                    Menu("Child\u{2019}s T-Shirt and Shorts") { ForEach(BodySpec.children, id: \.name) { b in Button("Size \(Int(b.height))") { model.newChild(b) } } }
                     Button("Corner Sofa-Bed Covers") { model.newSofa(SofaSpec()) }
                     Button("Blank") { model.new(shirt: false, skirt: false) }
                 }
@@ -131,6 +132,6 @@ struct ContentView: View {
         let s = model.status
         if s.building { return "Building the form…" }
         if model.running { return s.seam < 1 ? "Sewing \(Int(s.seam * 100))%" : "Left-drag: pull the fabric, or orbit from the background. Right-drag: orbit. Middle-drag or Shift-drag: pan. Wheel: zoom." }
-        return s.dressed ? "Paused. Pattern edits still update the garment." : "Press Drape (Space) to sew the pieces together. Drag: orbit. Middle-drag: pan. Wheel: zoom."
+        return s.dressed ? "Paused. Left-drag: move a garment as it is, or orbit from the background. Right-drag: orbit. Pattern edits still update the garment." : "Press Drape (Space) to sew the pieces together. Left-drag: move a piece, or orbit from the background. Right-drag: orbit. Middle-drag: pan."
     }
 }

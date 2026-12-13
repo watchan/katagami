@@ -13,6 +13,8 @@ public final class ClothSolver {
     /// How far the seams have closed (0...1)
     public private(set) var seamClosure: Float = 0
     public var substeps = 14
+    /// Height at which cloth comes to rest on the ground
+    public var floor: Float = 0.2
     public var selfCollision = true
     public let spacing: Float
 
@@ -28,12 +30,18 @@ public final class ClothSolver {
     private var garments: [Garment] = []
     private var garment: [Int32] = []       // vertex → garment
     private var pairs: [SIMD2<Int32>] = []
+    /// Where garments overlap: outer vertex, inner vertex, direction away from the body
+    private var layers: [(Int32, Int32, V3)] = []
+    /// For garments lying flat: upper layer 1, lower layer -1, neither 0
+    var upper: [Int8]?
     private let uv: [SIMD2<Float>]
     public var gripVertices: [Int] = []
     public var gripTarget = V3.zero
     private var gripOffsets: [V3] = []
     private let thickness: Float = 0.35
     private var held: [(Int, V3)] = []
+    private var level: [Int32] = []         // layer of the piece each vertex belongs to
+    private var grip: [Float] = []          // friction of each vertex on the body
 
     deinit { x.deallocate(); prev.deallocate(); v.deallocate(); w.deallocate() }
 
@@ -92,9 +100,11 @@ public final class ClothSolver {
         if doc.sofa == nil { for g in mesh.weld { for i in g { up[root(mesh.pieceOf[i])] = root(mesh.pieceOf[g[0]]) } } }
         // The parts of a sofa do not touch, so they are all sewn at once
         if doc.sofa != nil { for i in up.indices { up[i] = 0 }; selfCollision = false }
-        // The closer a garment starts to the body, the further inside it is
+        // A garment is as far out as its outermost layer; within a layer, the closer it starts to the body, the further inside it is
+        level = mesh.pieceOf.map { Int32(doc.pieces[$0].arrangement.layer ?? 1) }
+        func layer(_ r: Int) -> Int { doc.pieces.indices.filter { root($0) == r }.map { doc.pieces[$0].arrangement.layer ?? 1 }.max() ?? 1 }
         func depth(_ r: Int) -> Double { doc.pieces.indices.filter { root($0) == r }.map { doc.pieces[$0].arrangement.dist }.max() ?? 0 }
-        let order = Set(mesh.pieceOf.map(root)).sorted { (depth($0), -$0) < (depth($1), -$1) }
+        let order = Set(mesh.pieceOf.map(root)).sorted { (layer($0), depth($0), -$0) < (layer($1), depth($1), -$1) }
         let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, Int32($0)) })
         for i in mesh.fixed {       // rest on the surface
             var p = Self.arranged(doc: doc, mesh: mesh, body: body, only: i)
@@ -107,10 +117,12 @@ public final class ClothSolver {
             for k in g { held[k].1 = c }
         }
         garment = mesh.pieceOf.map { rank[root($0)]! }
+        // One iteration per substep underestimates how hard a waistband squeezes, so it gets more friction instead
+        grip = mesh.pieceOf.map { doc.pieces[$0].arrangement.slot == .waist ? 6 : 0.35 }
         garments = Array(repeating: Garment(), count: order.count)
         for (g, m) in mesh.weld.enumerated() { let k = Int(garment[m[0]]); garments[k].maxGap = max(garments[k].maxGap, weldStart[g]) }
         if garments.allSatisfy({ $0.maxGap < 3 }) && initial != nil {
-            for k in garments.indices { garments[k] = Garment(closing: 1, maxGap: 0, settle: 1, closed: true, started: true) }
+            for k in garments.indices { garments[k] = Garment(closing: 1e6, maxGap: 0, settle: 1, closed: true, started: true) }
             seamClosure = 1
         }
     }
@@ -119,7 +131,7 @@ public final class ClothSolver {
     public static func arranged(doc: Document, mesh: ClothMesh, body: Body) -> [V3] {
         var out = [V3](repeating: .zero, count: mesh.uv.count)
         for (k, r) in mesh.range.enumerated() {
-            if let p = doc.pieces[k].arrangement.place { for i in r { out[i] = p.place(Float(mesh.uv[i].x), Float(mesh.uv[i].y)) }; continue }
+            if let p = doc.pieces[k].arrangement.place { let s = doc.pieces[k].arrangement.shift ?? .zero; for i in r { out[i] = p.place(Float(mesh.uv[i].x), Float(mesh.uv[i].y)) + s }; continue }
             let b = doc.pieces[k].bounds
             let f = body.frame(doc.pieces[k].arrangement, width: b.max.x - b.min.x)
             for i in r { out[i] = f.place(Float(mesh.uv[i].x), Float(mesh.uv[i].y)) }
@@ -129,7 +141,7 @@ public final class ClothSolver {
 
     private static func arranged(doc: Document, mesh: ClothMesh, body: Body, only i: Int) -> V3 {
         let k = mesh.pieceOf[i], a = doc.pieces[k].arrangement, u = Float(mesh.uv[i].x), v = Float(mesh.uv[i].y)
-        if let p = a.place { return p.place(u, v) }
+        if let p = a.place { return p.place(u, v) + (a.shift ?? .zero) }
         let b = doc.pieces[k].bounds
         return body.frame(a, width: b.max.x - b.min.x).place(u, v)
     }
@@ -169,7 +181,7 @@ public final class ClothSolver {
 
     public func step(_ dt: Float = 1 / 60) {
         guard count > 0 else { return }
-        if selfCollision && (seamClosure >= 1 || garments.count > 1) { findPairs() } else { pairs.removeAll(keepingCapacity: true) }
+        if selfCollision && (seamClosure >= 1 || garments.count > 1 || upper != nil) { findPairs() } else { pairs.removeAll(keepingCapacity: true); layers.removeAll(keepingCapacity: true) }
         let h = dt / Float(substeps)
         for _ in 0..<substeps { substep(h) }
         time += dt
@@ -194,7 +206,7 @@ public final class ClothSolver {
         let ih2 = 1 / (h * h)
         solve(stretch, ih2); solve(bend, ih2)
         weld()
-        if !pairs.isEmpty { separate() }
+        if !pairs.isEmpty || !layers.isEmpty { separate() }
         for (k, i) in gripVertices.enumerated() where k < gripOffsets.count {
             let t = gripTarget + gripOffsets[k]; let d = t - x[i], l = simd_length(d)
             x[i] += l > 0.25 ? d * (0.25 / l) : d
@@ -242,14 +254,14 @@ public final class ClothSolver {
         for i in 0..<count {
             let (d, g) = body.sample(x[i])
             if d >= thickness {
-                if x[i].y < 0.2 { x[i].y = 0.2; x[i].x = prev[i].x; x[i].z = prev[i].z }
+                if x[i].y < floor { x[i].y = floor; x[i].x = prev[i].x; x[i].z = prev[i].z }
                 continue
             }
             let gl = max(simd_length(g), 0.3), nrm = g / gl
             let depth = min((thickness - d) / gl, 0.8)
             x[i] += nrm * depth
             let m = x[i] - prev[i], t = m - nrm * simd_dot(m, nrm), tl = simd_length(t)
-            let mu: Float = garments[Int(garment[i])].closed ? 0.35 : 0.05
+            let mu: Float = garments[Int(garment[i])].closed ? grip[i] : 0.05
             if tl > 1e-7 { x[i] -= t * min(1, mu * depth / tl) }
         }
     }
@@ -262,7 +274,7 @@ public final class ClothSolver {
         @inline(__always) func key(_ a: Int32, _ b: Int32, _ c: Int32) -> Int {
             Int(UInt32(bitPattern: a &* 73856093 ^ b &* 19349663 ^ c &* 83492791) & 16383)
         }
-        pairs.removeAll(keepingCapacity: true)
+        pairs.removeAll(keepingCapacity: true); layers.removeAll(keepingCapacity: true)
         let closed = garments.map(\.closed)     // while sewing, only collide with other garments
         head.withUnsafeMutableBufferPointer { H in next.withUnsafeMutableBufferPointer { N in
             for i in 0..<size { H[i] = -1 }
@@ -274,10 +286,23 @@ public final class ClothSolver {
                     while j >= 0 {
                         let o = Int(j)
                         j = N[o]
+                        if let up = upper, up[i] * up[o] < 0 {
+                            if weldID[i] < 0 || weldID[i] != weldID[o], simd_distance_squared(x[i], x[o]) < reach * reach { layers.append((Int32(up[i] > 0 ? i : o), Int32(up[i] > 0 ? o : i), V3(0, 1, 0))) }
+                            continue
+                        }
                         if garment[i] == garment[o] && !closed[Int(garment[i])] { continue }
                         let e = x[i] - x[o]
                         if simd_length_squared(e) > reach * reach { continue }
+                        if garment[i] != garment[o] {
+                            let inner = garment[i] < garment[o] ? i : o, (d, g) = body.sample(x[inner]), l = simd_length(g)
+                            if d < 12 && l > 0.5 { layers.append((Int32(i + o - inner), Int32(inner), g / l)); continue }
+                        }
                         if weldID[i] >= 0 && weldID[i] == weldID[o] { continue }
+                        // Pieces of one garment that lie over each other, such as a pocket on a front
+                        if level[i] != level[o] && weldID[i] < 0 && weldID[o] < 0 {
+                            let inner = level[i] < level[o] ? i : o, (d, g) = body.sample(x[inner]), l = simd_length(g)
+                            if d < 12 && l > 0.5 { layers.append((Int32(i + o - inner), Int32(inner), g / l)); continue }
+                        }
                         if mesh.pieceOf[i] == mesh.pieceOf[o], simd_distance_squared(uv[i], uv[o]) < r * r * 1.2 { continue }
                         pairs.append(SIMD2(Int32(i), Int32(o)))
                     }
@@ -288,6 +313,15 @@ public final class ClothSolver {
     }
     private func separate() {
         let r = spacing * 0.62
+        // The outer garment stays outside, whichever side it is on now
+        for (a, b, n) in layers {
+            let i = Int(a), j = Int(b), d = x[i] - x[j], gap = simd_dot(d, n), side = simd_length_squared(d - n * gap)
+            let need = r * 0.75 * (1 - side / (r * r * 1.8)); if gap >= need || need <= 0 { continue }
+            let s = min(need - gap, 0.06), m = w[i] + w[j]; if m <= 0 { continue }
+            x[i] += n * (s * w[i] / m); x[j] -= n * (s * w[j] / m)
+            let rel = ((x[i] - prev[i]) - (x[j] - prev[j])) * 0.08
+            x[i] -= rel; x[j] += rel
+        }
         pairs.withUnsafeBufferPointer { P in
             for k in 0..<P.count {
                 let i = Int(P[k].x), j = Int(P[k].y)
@@ -322,8 +356,21 @@ public final class ClothSolver {
         for g in mesh.weld { for i in g { m = max(m, simd_distance(x[i], x[g[0]])) } }
         return m
     }
+    /// Moves the whole garment a vertex belongs to without changing its shape
+    public func translate(garmentOf i: Int, by d: V3) {
+        for k in 0..<count where garment[k] == garment[i] { x[k] += d; prev[k] += d; v[k] = .zero }
+    }
     public func grab(_ i: Int, at p: V3) {
-        gripVertices = (0..<count).filter { simd_distance_squared(x[$0], x[i]) < 6 }
+        // Only the cloth that was clicked: spread out from there, so that neither the garment below nor the far side of a sleeve comes along
+        let near = (0..<count).map { garment[$0] == garment[i] && simd_distance_squared(x[$0], x[i]) < 6 }
+        var held = [Bool](repeating: false, count: count), grew = true; held[i] = true
+        while grew {
+            grew = false
+            func spread(_ a: Int, _ b: Int) { if held[a] && !held[b] && near[b] { held[b] = true; grew = true } }
+            for t in mesh.tri { let a = Int(t.x), b = Int(t.y), c = Int(t.z); spread(a, b); spread(b, a); spread(b, c); spread(c, b); spread(c, a); spread(a, c) }
+            for g in mesh.weld where seamClosure >= 1 { for k in g { spread(g[0], k); spread(k, g[0]) } }
+        }
+        gripVertices = held.indices.filter { held[$0] }
         gripOffsets = gripVertices.map { x[$0] - p }
         gripTarget = p
     }

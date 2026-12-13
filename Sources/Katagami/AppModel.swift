@@ -131,6 +131,7 @@ enum Selection: Equatable { case none, piece(Int), edge(Int), point(Int) }
         }
     }
     func new(shirt: Bool, skirt: Bool) { if confirmDiscard() { load(Templates.document(doc.body, shirt: shirt, skirt: skirt)) } }
+    func newChild(_ b: BodySpec) { if confirmDiscard() { load(Templates.childSet(b)) } }
     func newSofa(_ s: SofaSpec) {
         if let p = s.problem { say(p); return }
         if confirmDiscard() { load(Templates.sofa(s).document) }

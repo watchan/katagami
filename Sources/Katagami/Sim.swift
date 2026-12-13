@@ -15,6 +15,7 @@ final class SimController: @unchecked Sendable {
     private var pendingDoc: Document?, pendingBody: BodySpec?, wantReset = false, wantStrain = false
     private var running = false
     private var grab: (Int, V3)?, grabMove: V3?, dropGrip = false
+    private var carry: (Int, V3)?           // vertex of a garment to move as it is, and how far
     private var spacing = 1.4, spacingDirty = false
 
     private var frame = Frame()
@@ -35,6 +36,7 @@ final class SimController: @unchecked Sendable {
     func setSpacing(_ s: Double) { signal { spacing = s; spacingDirty = true } }
     func beginGrab(_ i: Int, _ p: V3) { signal { grab = (i, p) } }
     func moveGrab(_ p: V3) { signal { grabMove = p } }
+    func carryGarment(_ i: Int, by d: V3) { signal { carry = (i, (carry?.1 ?? .zero) + d) } }
     func endGrab() { signal { dropGrip = true } }
 
     /// Called by the renderer. Uploads only what changed.
@@ -47,6 +49,8 @@ final class SimController: @unchecked Sendable {
         if mid != drawnMesh { r.setCloth(doc, mesh); drawnMesh = mid; drawnFrame = -1 }
         if fid != drawnFrame, f.meshID == mid { r.updateCloth(f.x, strain: f.strain, closed: f.closed); drawnFrame = fid }
     }
+    /// The piece a vertex belongs to
+    func piece(of v: Int) -> Int? { lock.lock(); defer { lock.unlock() }; let m = sceneMesh; guard m.pieceOf.indices.contains(v), sceneDoc.pieces.indices.contains(m.pieceOf[v]) else { return nil }; return sceneDoc.pieces[m.pieceOf[v]].id }
     func pick(origin o: V3, dir d: V3) -> (vertex: Int, point: V3)? {
         lock.lock(); let x = frame.x, m = sceneMesh, body = sceneBody; lock.unlock()
         guard x.count == m.uv.count else { return nil }
@@ -73,7 +77,7 @@ final class SimController: @unchecked Sendable {
         var dressed = false, lastStrain = false, gripping = false, avg = 0.0
         while true {
             lock.lock()
-            while pendingDoc == nil && !wantReset && !spacingDirty && !(running && solver != nil) && wantStrain == lastStrain { lock.wait() }
+            while pendingDoc == nil && !wantReset && !spacingDirty && !(running && solver != nil) && wantStrain == lastStrain && carry == nil { lock.wait() }
             let nd = pendingDoc; pendingDoc = nil
             let doReset = wantReset; wantReset = false
             let sp = spacing, spd = spacingDirty; spacingDirty = false
@@ -81,6 +85,7 @@ final class SimController: @unchecked Sendable {
             let g = grab; grab = nil
             let gm = grabMove; grabMove = nil
             let drop = dropGrip; dropGrip = false
+            let move = carry; carry = nil
             lock.unlock()
             let t0 = CFAbsoluteTimeGetCurrent()
 
@@ -107,6 +112,7 @@ final class SimController: @unchecked Sendable {
             guard let s = solver else { continue }
             if let g { s.grab(g.0, at: g.1); gripping = true }
             if let gm, gripping { s.gripTarget = gm }
+            if let move, move.0 < s.count { s.translate(garmentOf: move.0, by: move.1) }
             if drop { s.release(); gripping = false }
             if run { s.step() }
             lastStrain = strain

@@ -41,6 +41,10 @@ public struct Arrangement: Codable, Equatable {
     public var dy = 0.0      // vertical offset (cm)
     public var dist = 0.0    // extra distance from the body (cm)
     public var turn = 0.0    // rotation around the axis (degrees)
+    /// Order in which pieces are worn: 1 (or nil) is next to the body, higher numbers go over lower ones
+    public var layer: Int?
+    /// Moved freely from that position, as by dragging it in 3D (cm)
+    public var shift: V3?
     public var place: Placement?   // exact position; overrides everything above
     public init(_ slot: Slot, dx: Double = 0, dy: Double = 0, dist: Double = 0, turn: Double = 0) {
         self.slot = slot; self.dx = dx; self.dy = dy; self.dist = dist; self.turn = turn
@@ -157,6 +161,8 @@ public struct BodySpec: Codable, Equatable {
     public var name: String
     public var height, bust, waist, hip, shoulder, arm, head: Double   // cm
     public var bustShape: Double   // 0...1
+    /// A child: the mannequin stands with its feet apart and has no visible joints
+    public var child: Bool?
     public init(_ name: String, height: Double, bust: Double, waist: Double, hip: Double, shoulder: Double, arm: Double, head: Double, bustShape: Double) {
         self.name = name; self.height = height; self.bust = bust; self.waist = waist; self.hip = hip
         self.shoulder = shoulder; self.arm = arm; self.head = head; self.bustShape = bustShape
@@ -164,9 +170,13 @@ public struct BodySpec: Codable, Equatable {
     public static let presets: [BodySpec] = [
         BodySpec("Women M", height: 158, bust: 83, waist: 66, hip: 91, shoulder: 38, arm: 52, head: 21.5, bustShape: 1),
         BodySpec("Men M", height: 171, bust: 92, waist: 78, hip: 93, shoulder: 43, arm: 57, head: 23, bustShape: 0),
-        BodySpec("Child 110", height: 110, bust: 57, waist: 52, hip: 60, shoulder: 28, arm: 35, head: 18.5, bustShape: 0),
-        BodySpec("Child 130", height: 130, bust: 64, waist: 56, hip: 68, shoulder: 32, arm: 42, head: 20, bustShape: 0),
-    ]
+    ] + children
+    /// Typical measurements for Japanese children's sizes, named by height
+    public static let children: [BodySpec] = [
+        (90, 50, 47, 52, 24.0, 27, 17.6), (100, 54, 50, 56, 26, 31, 18.1), (110, 57, 52, 60, 28, 35, 18.5), (120, 60, 54, 64, 30, 38.5, 19.2), (130, 64, 56, 68, 32, 42, 20), (140, 68, 58, 73, 34.5, 45.5, 20.6),
+    ].map { (h: Double, b: Double, w: Double, p: Double, s: Double, a: Double, d: Double) in
+        var c = BodySpec("Child \(Int(h))", height: h, bust: b, waist: w, hip: p, shoulder: s, arm: a, head: d, bustShape: 0); c.child = true; return c
+    }
     public var neckBaseY: Double { height - head * 1.12 }
     public var shoulderY: Double { neckBaseY * 0.952 }
     public var bustY: Double { neckBaseY * 0.843 }
@@ -174,6 +184,8 @@ public struct BodySpec: Codable, Equatable {
     public var hipY: Double { neckBaseY * 0.584 }
     public var crotchY: Double { neckBaseY * 0.533 }
     public var kneeY: Double { neckBaseY * 0.30 }
+    /// Girth of the head, which a pull-over neckline has to stretch over
+    public var headGirth: Double { head * 2.78 }
     /// Radius at the base of the neck
     public var neckR: Double { 1.9 + bust * 0.041 }
 }

@@ -5,6 +5,7 @@ let fast: [SwiftSetting] = [.unsafeFlags(["-Ounchecked"], .when(configuration: .
 let package = Package(
     name: "Katagami",
     platforms: [.macOS(.v14)],
+    products: [.library(name: "KatagamiCore", targets: ["KatagamiCore"])],
     targets: [
         .target(name: "KatagamiCore", swiftSettings: fast),
         .executableTarget(name: "Katagami", dependencies: ["KatagamiCore"]),

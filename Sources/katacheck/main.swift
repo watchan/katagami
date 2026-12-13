@@ -32,6 +32,40 @@ if CommandLine.arguments.contains("--fabrics") {
     }
     exit(0)
 }
+// Garments laid flat on a table: katacheck <folder> --flat
+if CommandLine.arguments.contains("--flat") {
+    let doc = Templates.childSet(BodySpec.children[2]), t0 = Date(), (mesh, p, S) = FlatLay.sew(doc)
+    let st = S.strain().sorted()
+    print(String(format: "%d vertices, %.0f s, closed %.2f, gap %.3f, speed %.2f, strain 99%% %.3f", mesh.uv.count, Date().timeIntervalSince(t0), S.seamClosure, S.maxSeamGap(), S.meanSpeed(), st[st.count * 99 / 100]), "height", p.map(\.y).max()!)
+    R.showBody = false; R.setCloth(doc, mesh); R.updateCloth(p, strain: nil, closed: true); R.camera = Camera(); R.camera.target = V3(0, 0, 18); R.camera.pitch = 1.5; R.camera.yaw = 0; R.camera.distance = 150
+    savePNG(R, 1500, 1000, "flat.png")
+    let t1 = Date(), n = ProcessInfo.processInfo.environment["EXPOSURES"].flatMap(Int.init) ?? 40
+    if let im = ProductShot.render(doc, mesh: mesh, positions: p, exposures: n) { try! NSBitmapImageRep(cgImage: im).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out + "/product.png")); print("picture in", Date().timeIntervalSince(t1), "s") }
+    exit(0)
+}
+// Child's T-shirt and shorts: katacheck <folder> --set [height]
+if let i = CommandLine.arguments.firstIndex(of: "--set") {
+    let want = CommandLine.arguments.count > i + 1 ? Double(CommandLine.arguments[i + 1]) : nil
+    for s in BodySpec.children where want == nil || s.height == want {
+        let doc = Templates.childSet(s), body = Body(s), h = 1.2, mesh = ClothMesh(doc, spacing: h), S = ClothSolver(doc: doc, mesh: mesh, body: body, spacing: h)
+        R.setBody(body); R.setCloth(doc, mesh); R.camera = Camera(); R.camera.target = V3(0, Float(s.height) * 0.5, 0); R.camera.distance = Float(s.height) * 1.9
+        R.updateCloth(S.positions(), strain: nil, closed: false); savePNG(R, 600, 900, "set_\(Int(s.height))_0.png")
+        var f = 0; while S.seamClosure < 1 && f < 900 { S.step(); f += 1; if f % 60 == 0 && want != nil { R.updateCloth(S.positions(), strain: nil, closed: false); savePNG(R, 600, 900, "set_f\(f).png") } }
+        for _ in 0..<240 { S.step() }
+        R.updateCloth(S.positions(), strain: nil, closed: true); savePNG(R, 600, 900, "set_fit.png"); R.camera.yaw += .pi; savePNG(R, 600, 900, "set_fitb.png"); R.camera.yaw = 0.45; print("after sewing: penetration", S.maxPenetration(), "lowest", S.positions().map(\.y).min()!)
+        for _ in 0..<120 { S.step() }
+        let st = S.strain().sorted(), p = S.positions()
+        print(s.name, String(format: "%d vertices, sewn in %d, gap %.3f, penetration %.2f, speed %.1f, strain median %.3f 99%% %.3f, y %.1f...%.1f", mesh.uv.count, f, S.maxSeamGap(), S.maxPenetration(), S.meanSpeed(), st[st.count / 2], st[st.count * 99 / 100], p.map(\.y).min()!, p.map(\.y).max()!))
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try! enc.encode(doc).write(to: URL(fileURLWithPath: out + "/set_\(Int(s.height)).katagami"))
+        try! Exporter.pdf(doc, mode: .a4Tiles).write(to: URL(fileURLWithPath: out + "/set_\(Int(s.height))_a4.pdf"))
+        try! Exporter.pdf(doc, mode: .onePage).write(to: URL(fileURLWithPath: out + "/set_\(Int(s.height))_full.pdf"))
+        for q in doc.seams { let a = doc.edgeLength(q.a), b = doc.edgeLength(q.b); if abs(a - b) / max(a, b) > 0.03 { print("   seam", String(format: "%.1f / %.1f", a, b)) } }
+        R.setBody(S.body); R.updateCloth(p, strain: nil, closed: true); savePNG(R, 600, 900, "set_\(Int(s.height))_1.png"); R.camera.yaw += .pi; savePNG(R, 600, 900, "set_\(Int(s.height))_2.png"); R.camera.yaw = 0.45
+        R.updateCloth(p, strain: S.strain(), closed: true); savePNG(R, 600, 900, "set_\(Int(s.height))_3.png")
+    }
+    exit(0)
+}
 /// Fits the covers on the sofa and returns the solver once everything has settled
 func fitSofa(_ s: SofaSpec, spacing h: Double) -> (SofaDraft, ClothMesh, ClothSolver, Body, Int) {
     let d = Templates.sofa(s), body = Body(for: d.document), mesh = ClothMesh(d.document, spacing: h)
@@ -108,6 +142,31 @@ do {
 }
 let quick = CommandLine.arguments.contains("--quick")
 
+do {        // the layer, not the starting distance, decides which garment is worn on the outside
+    let body = Body(BodySpec.presets[0])
+    for outer in ["shirt", "skirt"] {
+        var d = Templates.document(BodySpec.presets[0], shirt: true, skirt: true)
+        func skirt(_ k: Int) -> Bool { [.skirtFront, .skirtBack, .waist].contains(d.pieces[k].arrangement.slot) }
+        let one = d.pieces.indices.first { skirt($0) == (outer == "skirt") }!; d.pieces[one].arrangement.layer = 2       // one piece is enough
+        let m = ClothMesh(d, spacing: 2.4), S = ClothSolver(doc: d, mesh: m, body: body, spacing: 2.4)
+        var f = 0; while S.seamClosure < 1 && f < 1200 { S.step(); f += 1 }; for _ in 0..<200 { S.step() }
+        let x = S.positions(), a = x.indices.filter { !skirt(m.pieceOf[$0]) }, b = x.indices.filter { skirt(m.pieceOf[$0]) }; var out = 0, all = 0
+        for i in a { let o = b.min { simd_distance_squared(x[$0], x[i]) < simd_distance_squared(x[$1], x[i]) }!; if simd_distance(x[o], x[i]) < 2.4 { all += 1; if (body.sample(x[i]).0 > body.sample(x[o]).0) == (outer == "shirt") { out += 1 } } }
+        check(all > 30 && Double(out) > 0.9 * Double(all), "layer 2 \(outer) is worn on the outside (\(out) of \(all))")
+        // Moved while stopped: the whole garment goes along stiffly, and nothing else does
+        let before = S.positions(), by = V3(3, 1, 2); S.translate(garmentOf: a[0], by: by)
+        let after = S.positions(), own = Set(a)
+        let stiff = before.indices.allSatisfy { simd_distance(after[$0] - before[$0], own.contains($0) ? by : .zero) < 1e-3 }
+        S.translate(garmentOf: a[0], by: -by); check(stiff, "a garment moves in one piece while stopped")
+        // Pulling on the garment on top must not pick up the one below
+        let top = outer == "shirt" ? a : b, low = outer == "shirt" ? b : a
+        if let i = top.first(where: { i in low.contains { simd_distance_squared(x[$0], x[i]) < 5 } }) {
+            S.grab(i, at: x[i]); let held = Set(S.gripVertices); S.release()
+            check(held.contains(i) && held.count > 1 && held.isDisjoint(with: low), "grabbing the \(outer) leaves the garment below alone (\(held.count) points)")
+        } else { check(false, "the garments overlap") }
+    }
+}
+
 do {
     var right = SofaSpec(); right.chaiseOnLeft = false
     var other = SofaSpec(); other.width = 260; other.frameBase = 18; other.frameTop = 14; other.frameHeight = 72; other.chaiseDepth = 165; other.seatThickness = 20; other.ease = 2
@@ -163,7 +222,7 @@ for (bi, b) in BodySpec.presets.enumerated() where !quick || bi == 0 {
             let T = mesh.tri[mesh.triRange[k]].reduce(0.0) { $0 + cross2(mesh.uv[Int($1.y)] - mesh.uv[Int($1.x)], mesh.uv[Int($1.z)] - mesh.uv[Int($1.x)]) / 2 }
             if abs(A - T) > 0.01 * A { check(false, "\(p.name): outline area \(A) does not match mesh area \(T)") }
         }
-        for s in doc.seams { let a = doc.edgeLength(s.a), c = doc.edgeLength(s.b); if abs(a - c) / max(a, c) > 0.1 { check(false, "seam lengths differ: \(a) / \(c)") } }
+        for s in doc.seams { let a = doc.edgeLength(s.a), c = doc.edgeLength(s.b); let rib = [s.a, s.b].contains { e in doc.locate(edge: e).map { [.neck, .waist].contains(doc.pieces[$0.piece].arrangement.slot) } ?? false }; if abs(a - c) / max(a, c) > (rib ? 0.2 : 0.1) { check(false, "seam lengths differ: \(a) / \(c)") } }
         let S = ClothSolver(doc: doc, mesh: mesh, body: body, spacing: h)
         R.setCloth(doc, mesh)
         if bi == 0 { R.updateCloth(S.positions(), strain: nil, closed: false); savePNG(R, 700, 900, "\(name)_0.png") }

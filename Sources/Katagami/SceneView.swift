@@ -23,7 +23,8 @@ final class SceneCanvas: MTKView, MTKViewDelegate {
     let scene: SceneRenderer?
     var sofa: Float?
     var height: Float = 0, fitSeen = 0
-    private enum Drag { case none, orbit, pan, cloth(Float) }
+    private enum Drag { case none, orbit, pan, cloth(Float), piece(Int, Float), garment(Int, Float) }
+    private var dragPoint = V3.zero
     private var dragMode = Drag.none
 
     init(_ m: AppModel) {
@@ -70,7 +71,18 @@ final class SceneCanvas: MTKView, MTKViewDelegate {
         if model.running, !e.modifierFlags.contains(.option), let h = model.sim.pick(origin: o, dir: d) {
             model.sim.beginGrab(h.vertex, h.point)
             dragMode = .cloth(simd_dot(h.point - o, scene.camera.forward))
+        } else if !model.running, !e.modifierFlags.contains(.option), let h = model.sim.pick(origin: o, dir: d), let id = model.sim.piece(of: h.vertex) {
+            // Stopped: pieces and garments move stiffly. Before sewing that changes where the piece starts; afterwards it carries the garment as it hangs
+            model.selection = .piece(id); dragPoint = h.point
+            let z = simd_dot(h.point - o, scene.camera.forward)
+            dragMode = model.status.dressed ? .garment(h.vertex, z) : .piece(id, z)
         } else { dragMode = .orbit }
+    }
+    /// How far the pointer has moved in space since the last event, at the depth where the drag began
+    private func travel(_ e: NSEvent, _ z: Float) -> V3 {
+        guard let c = scene?.camera else { return .zero }
+        let d = ray(e), p = c.eye + d * (z / simd_dot(d, c.forward)); defer { dragPoint = p }
+        return p - dragPoint
     }
     override func mouseDragged(with e: NSEvent) {
         guard let scene else { return }
@@ -79,10 +91,14 @@ final class SceneCanvas: MTKView, MTKViewDelegate {
         case .orbit: scene.camera.yaw -= dx * 0.008; scene.camera.pitch = min(1.4, max(-0.5, scene.camera.pitch + dy * 0.008))
         case .pan: let s = scene.camera.distance * 0.0007; scene.camera.target += (scene.camera.up * dy - scene.camera.right * dx) * s
         case .cloth(let z): let d = ray(e); model.sim.moveGrab(scene.camera.eye + d * (z / simd_dot(d, scene.camera.forward)))
+        case .piece(let id, let z):
+            let m = travel(e, z)
+            model.editLive { d in if let k = d.pieceIndex(id) { d.pieces[k].arrangement.shift = (d.pieces[k].arrangement.shift ?? .zero) + m } }
+        case .garment(let v, let z): model.sim.carryGarment(v, by: travel(e, z))
         case .none: break
         }
     }
-    override func mouseUp(with e: NSEvent) { if case .cloth = dragMode { model.sim.endGrab() }; dragMode = .none }
+    override func mouseUp(with e: NSEvent) { if case .cloth = dragMode { model.sim.endGrab() }; if case .piece = dragMode { model.endGroup() }; dragMode = .none }
     override func rightMouseDown(with e: NSEvent) { dragMode = .orbit }
     override func rightMouseDragged(with e: NSEvent) { mouseDragged(with: e) }
     override func rightMouseUp(with e: NSEvent) { dragMode = .none }

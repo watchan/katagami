@@ -49,7 +49,7 @@ open dist/Katagami.app
 
 | Mouse | Pattern | 3D view |
 |---|---|---|
-| Left-drag | Move points and pieces; pan from empty space | Orbit; pulls the fabric while draping |
+| Left-drag | Move points and pieces; pan from empty space | Orbit from empty space; pulls the fabric while draping; while stopped, moves a piece or garment as it is |
 | Right-drag | Pan | Orbit |
 | Middle-drag | Pan | Pan |
 | Wheel | Zoom | Zoom in on the fabric under the pointer |

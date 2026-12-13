@@ -56,7 +56,7 @@ struct Inspector: View {
             Divider()
             head("Pieces")
             ForEach(model.doc.pieces) { p in
-                Button { model.selection = .piece(p.id) } label: { HStack { Text(p.name); Spacer(); Text(String(format: "%.1f × %.1f", p.bounds.max.x - p.bounds.min.x, p.bounds.max.y - p.bounds.min.y)).foregroundStyle(.secondary) }.font(.system(size: 11)).contentShape(Rectangle()) }.buttonStyle(.plain)
+                Button { model.selection = .piece(p.id) } label: { HStack { Text(p.name); Spacer(); if model.doc.sofa == nil && model.doc.pieces.contains(where: { ($0.arrangement.layer ?? 1) > 1 }) { Text("L\(p.arrangement.layer ?? 1)").foregroundStyle(.secondary) }; Text(String(format: "%.1f × %.1f", p.bounds.max.x - p.bounds.min.x, p.bounds.max.y - p.bounds.min.y)).foregroundStyle(.secondary) }.font(.system(size: 11)).contentShape(Rectangle()) }.buttonStyle(.plain)
             }
         }
     }
@@ -128,13 +128,26 @@ struct Inspector: View {
     }
     @ViewBuilder private func placement(_ p: Piece) -> some View {
         Divider()
+        head("Layer")
+        Stepper(value: Binding(get: { p.arrangement.layer ?? 1 }, set: { v in
+            model.edit { d in for q in [p.id, p.link] { if let q, let k = d.pieceIndex(q) { d.pieces[k].arrangement.layer = v < 2 ? nil : v } } }
+            model.sim.reset()       // layers cannot change places once worn, so dress again
+        }), in: 1...9) { Text("\(p.arrangement.layer ?? 1)").font(.system(size: 12, weight: .semibold)).monospacedDigit() + Text((p.arrangement.layer ?? 1) == 1 ? "  next to the body" : "  over layer \((p.arrangement.layer ?? 1) - 1)").font(.system(size: 11)) }
+        Text("Higher numbers are worn over lower ones. One piece is enough to move the whole garment it is sewn to.").font(.system(size: 10)).foregroundStyle(.secondary)
+        Divider()
         head("Placement Before Draping")
-        Text("Where the piece starts around the body. Garments with a larger Distance are worn on the outside.").font(.system(size: 10)).foregroundStyle(.secondary)
+        Text("Where the piece starts around the body. You can also drag it in the 3D view while nothing is running. Within a layer, garments with a larger Distance are worn on the outside.").font(.system(size: 10)).foregroundStyle(.secondary)
         Picker("Position", selection: Binding(get: { p.arrangement.slot }, set: { v in piece(p.id) { $0.arrangement.slot = v } })) { ForEach(Slot.allCases) { Text($0.label).tag($0) } }.font(.system(size: 11))
         NumberRow(title: "Up / Down", unit: "cm", range: -80...80, value: Binding(get: { p.arrangement.dy }, set: { v in piece(p.id, live: true) { $0.arrangement.dy = v } }))
         NumberRow(title: "Sideways", unit: "cm", range: -60...60, value: Binding(get: { p.arrangement.dx }, set: { v in piece(p.id, live: true) { $0.arrangement.dx = v } }))
         NumberRow(title: "Distance", unit: "cm", range: 0...30, value: Binding(get: { p.arrangement.dist }, set: { v in piece(p.id, live: true) { $0.arrangement.dist = v } }))
         NumberRow(title: "Rotation", unit: "°", range: -180...180, step: 1, value: Binding(get: { p.arrangement.turn }, set: { v in piece(p.id, live: true) { $0.arrangement.turn = v } }))
+        if let s = p.arrangement.shift {
+            HStack {
+                Text(String(format: "Moved in 3D by %.1f cm", simd_length(s))).foregroundStyle(.secondary)
+                Button("Put Back") { piece(p.id) { $0.arrangement.shift = nil } }.controlSize(.small)
+            }.font(.system(size: 11))
+        }
         Button("Restart From Here (A)") { model.redress() }.controlSize(.small)
     }
 

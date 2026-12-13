@@ -213,7 +213,7 @@ public final class SceneRenderer {
     }
 
     public func setBody(_ b: Body) {
-        let v = b.verts.indices.map { i in Vert(p: SIMD4(b.verts[i], 0), n: SIMD4(b.normals[i], 0), c: SIMD4(0.60, 0.53, 0.48, 0)) }
+        let v = b.verts.indices.map { i in Vert(p: SIMD4(b.verts[i], 0), n: SIMD4(b.normals[i], 0), c: SIMD4(V3(0.60, 0.53, 0.48), 0)) }
         bodyVB = device.makeBuffer(bytes: v, length: v.count * MemoryLayout<Vert>.stride)
         bodyIB = device.makeBuffer(bytes: b.tris, length: b.tris.count * 4); bodyCount = b.tris.count
     }
